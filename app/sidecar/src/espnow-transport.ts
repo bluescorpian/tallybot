@@ -7,14 +7,15 @@
  * `docs/architecture.md`, "ESP-NOW transport"). This class rides the existing {@link UsbTransport}:
  *
  *   • inbound  — the UsbTransport re-emits each `RELAY` frame as a `relayed` event; we decode
- *     `inner` with the shared codec and maintain a `mac → {version, lastSeen}` table with the
- *     **same 30 s expiry the TCP {@link DeviceServer} uses**, emitting the same lifecycle events
- *     so the orchestrator stays transport-agnostic (a relayed light is just an online device).
+ *     `inner` with the shared codec and maintain a `mac → {version, lastSeen}` table with a
+ *     silence expiry ({@link ESPNOW_SILENCE_TIMEOUT_MS}, far longer than TCP's), emitting the same
+ *     lifecycle events so the orchestrator stays transport-agnostic (a relayed light is just an
+ *     online device).
  *   • outbound — `sendColor` wraps the SET_COLOR payload in `relayPayload(targetMac, …)` and
  *     sends it to the *designated bridge's* MAC over USB; the bridge unwraps and `esp_now_send`s.
  *
- * Liveness mirrors the TCP server: a relayed HEARTBEAT refreshes the per-device timer; silence
- * past the timeout drops the light. When the **bridge itself** disconnects from USB, every
+ * Liveness: any relayed frame from a known light refreshes its timer; silence past the timeout
+ * drops the light. When the **bridge itself** disconnects from USB, every
  * relayed light it carried drops at once (its only path home is gone).
  *
  * Diagnostics ride a `log` event shaped like the {@link UsbTransport}'s device-log stream (keyed by
@@ -28,7 +29,6 @@ import { EventEmitter } from "node:events";
 import { type DeviceTransportEvents, announceDevice, seconds } from "./device-events.ts";
 import {
   type Color,
-  HEARTBEAT_TIMEOUT_MS,
   type LogLevelName,
   decodeDeviceMessage,
   logLevelName,
@@ -37,11 +37,20 @@ import {
 } from "./protocol.ts";
 import type { UsbTransport } from "./usb-transport.ts";
 
-/** How often the expiry sweep runs — coarse, since the 30 s timeout has no tight deadline. */
+/** How often the expiry sweep runs — coarse, since the timeout has no tight deadline. */
 const EXPIRY_SWEEP_MS = 1_000;
 
+/**
+ * How long a relayed light may stay silent before it is dropped. Not TCP's 30 s: dropping a light
+ * stops its keyframes, and a light that hears nothing for 5 s shows lost-bridge blue, so an
+ * expiry *causes* a visible outage. Show logs had a light's heartbeats missing for up to ~2.5 min
+ * at a stretch while it still received enough keyframes to stay linked; each 30 s expiry in such
+ * a spell put the light blue for 5 s or more. Past this, the light is taken to be off.
+ */
+export const ESPNOW_SILENCE_TIMEOUT_MS = 5 * 60_000;
+
 export interface EspNowTransportOptions {
-  /** Per-light silence tolerated before it's dropped (default {@link HEARTBEAT_TIMEOUT_MS}). */
+  /** Per-light silence tolerated before it's dropped (default {@link ESPNOW_SILENCE_TIMEOUT_MS}). */
   heartbeatTimeoutMs?: number;
   /** Expiry-sweep cadence (default {@link EXPIRY_SWEEP_MS}); tests shorten it. */
   sweepIntervalMs?: number;
@@ -95,7 +104,7 @@ export class EspNowTransport extends EventEmitter {
   constructor(usb: UsbTransport, options: EspNowTransportOptions = {}) {
     super();
     this.#usb = usb;
-    this.#heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? HEARTBEAT_TIMEOUT_MS;
+    this.#heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? ESPNOW_SILENCE_TIMEOUT_MS;
     this.#sweepIntervalMs = options.sweepIntervalMs ?? EXPIRY_SWEEP_MS;
     this.#now = options.now ?? (() => performance.now());
 
@@ -211,7 +220,7 @@ export class EspNowTransport extends EventEmitter {
     }
   }
 
-  /** Expire lights that have gone silent past the timeout (mirrors the TCP per-device timer). */
+  /** Expire lights that have gone silent past the timeout. */
   #sweep(): void {
     const now = this.#now();
     const cutoff = now - this.#heartbeatTimeoutMs;
