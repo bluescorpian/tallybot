@@ -114,6 +114,34 @@ test("heartbeats keep a relayed light alive past the timeout; silence expires it
   }
 });
 
+test("by default a relayed light rides out minutes of heartbeat silence, dropping only after 5 min", async () => {
+  // Show logs had heartbeats missing for ~2.5 min while the light still took colours; dropping it
+  // then turned it blue. The default (not TCP's 30 s) must keep it online through such a gap.
+  const clock = makeClock();
+  const usb = new FakeUsb();
+  const espnow = new EspNowTransport(usb.asUsb(), { sweepIntervalMs: 10, now: clock.now });
+  const disconnected: Array<{ mac: string }> = [];
+  espnow.on("deviceDisconnected", (i) => disconnected.push(i));
+  await espnow.start();
+  try {
+    usb.relay(BRIDGE, LIGHT, helloInner(3));
+
+    clock.advance(150_000); // 2.5 min of silence
+    await sweepOnce(espnow);
+    assert.deepEqual(disconnected, [], "still online after a 2.5 min heartbeat gap");
+
+    clock.advance(140_000); // 4 min 50 s
+    await sweepOnce(espnow);
+    assert.deepEqual(disconnected, [], "still online just short of 5 min");
+
+    clock.advance(20_000); // 5 min 10 s
+    await sweepOnce(espnow);
+    assert.deepEqual(disconnected, [{ mac: LIGHT }], "dropped once silent past 5 min");
+  } finally {
+    await espnow.stop();
+  }
+});
+
 test("a wall-clock step neither drops a heartbeating light nor strands a silent one", async (t) => {
   // Default clock (no `now` option): liveness must run on elapsed time, not the system clock.
   const wallStep = (byMs: number) => {
