@@ -4,17 +4,18 @@
  *
  * State is a small JSON file: the source IP plus, keyed by device MAC, the input a
  * device is assigned to and its per-device brightness. The in-memory copy is the
- * working set; every mutation writes the file back **atomically** (temp file +
- * rename) so a crash mid-write can't corrupt it, and writes are serialised so they
- * can't interleave. Loading a missing file yields empty defaults; a corrupt or
- * partially-recognised file is salvaged field-by-field rather than thrown away, so
- * a bad entry never costs the user their whole configuration.
+ * working set; every mutation writes the file back **atomically** (temp file, fsync,
+ * rename) so neither a crash nor a power cut mid-write can corrupt it, and writes are
+ * serialised so they can't interleave. Loading a missing file yields empty defaults; a
+ * partially-recognised file is salvaged field-by-field rather than thrown away, so a bad
+ * entry never costs the user their whole configuration. A file that isn't JSON at all is
+ * kept as `.corrupt` and reported in {@link ConfigStore.damaged}.
  *
  * The store owns *persistence only* — it has no opinion about tally or sockets. The
  * orchestrator (`src/app.ts`) merges this with live connection state for the engine.
  */
 
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { DEFAULT_BRIGHTNESS, ESPNOW_CHANNEL, Transport, isEspnowChannel, isMac } from "./protocol.ts";
@@ -147,15 +148,28 @@ function coerceShape(value: unknown): { session: Session; devices: Map<string, D
   return { session, devices };
 }
 
+/** The loaded file wasn't readable JSON. `keptAs` is its copy, or null if copying failed too. */
+export interface DamagedFile {
+  keptAs: string | null;
+}
+
 export class ConfigStore {
   readonly #filePath: string;
+  /** Set when the file on disk was unreadable, so the store started from defaults. */
+  readonly damaged: DamagedFile | null;
   readonly #session: Session;
   readonly #devices: Map<string, DeviceConfig>;
   /** Serialises writes so two saves can't interleave on the temp file. */
   #writeChain: Promise<void> = Promise.resolve();
 
-  private constructor(filePath: string, session: Session, devices: Map<string, DeviceConfig>) {
+  private constructor(
+    filePath: string,
+    session: Session,
+    devices: Map<string, DeviceConfig>,
+    damaged: DamagedFile | null = null,
+  ) {
     this.#filePath = filePath;
+    this.damaged = damaged;
     this.#session = session;
     this.#devices = devices;
   }
@@ -175,16 +189,21 @@ export class ConfigStore {
       throw err;
     }
     let parsed: unknown;
+    let damaged: DamagedFile | null = null;
     try {
       parsed = JSON.parse(text.replace(/^\uFEFF/, "")); // a Windows editor may add a byte-order mark
     } catch {
       // Start from defaults rather than refuse to launch, but keep the file: the next save would
       // overwrite it, and a slip while editing by hand shouldn't cost every assignment.
       parsed = null;
-      await copyFile(filePath, `${filePath}.corrupt`).catch(() => {});
+      const copy = `${filePath}.corrupt`;
+      damaged = await copyFile(filePath, copy).then(
+        () => ({ keptAs: copy }),
+        () => ({ keptAs: null }),
+      );
     }
     const { session, devices } = coerceShape(parsed);
-    return new ConfigStore(filePath, session, devices);
+    return new ConfigStore(filePath, session, devices, damaged);
   }
 
   // ── Reads ──────────────────────────────────────────────────────────────────
@@ -344,7 +363,14 @@ export class ConfigStore {
   async #writeAtomically(json: string): Promise<void> {
     await mkdir(dirname(this.#filePath), { recursive: true });
     const tmp = `${this.#filePath}.tmp`;
-    await writeFile(tmp, json, "utf8");
+    const handle = await open(tmp, "w");
+    try {
+      await handle.writeFile(json, "utf8");
+      // On disk before the rename makes it the file: otherwise a power cut can leave it empty.
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(tmp, this.#filePath); // atomic on the same filesystem
   }
 }

@@ -28,7 +28,7 @@ import { LinkMonitor } from "./link-monitor.ts";
 import { PowerTest } from "./power-test.ts";
 import type { DeviceTransportEvents } from "./device-events.ts";
 import { FaultBook, type FaultReport, describeError } from "./faults.ts";
-import type { DeviceConfig, DeviceReport } from "./store.ts";
+import type { DamagedFile, DeviceConfig, DeviceReport } from "./store.ts";
 import type {
   BridgeTxPower,
   Device,
@@ -148,6 +148,8 @@ export interface AtemSourcePort {
 }
 
 export interface StorePort {
+  /** Set when the state file was unreadable at launch; raised as the `state.load` fault. */
+  readonly damaged?: DamagedFile | null;
   readonly sourceIp: string | null;
   /** MAC of the designated ESP-NOW bridge, or null when none. Persisted (survives restarts). */
   readonly bridgeMac: string | null;
@@ -442,6 +444,15 @@ export class SidecarApp {
     this.#dev = deps.dev ?? false;
     this.#faults = new FaultBook(this.#log);
     this.#source = deps.atem.snapshot();
+    const damaged = deps.store.damaged;
+    if (damaged) {
+      const kept = damaged.keptAs === null ? "It couldn't be copied, so the next change replaces it." : `The damaged file was kept as ${damaged.keptAs}.`;
+      this.#faults.raise({
+        key: "state.load",
+        level: "error",
+        message: `TallyBot's settings file was damaged, so it started with no saved settings: light assignments and the ATEM address need setting again. ${kept}`,
+      });
+    }
     this.#atemFinder = new AtemFinder({
       sweep: () => this.#sweepNetwork(),
       onResult: (savedIp, hit) => this.#reportFoundAtem(savedIp, hit),
