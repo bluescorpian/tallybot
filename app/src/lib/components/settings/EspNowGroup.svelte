@@ -24,7 +24,7 @@
 </script>
 
 <script lang="ts">
-	// Settings → ESP-NOW (docs/design.md → "Settings"; docs/spec/esp-now-channel-selection.md): the
+	// Settings → ESP-NOW (docs/design.md → "Settings"; docs/decisions.md, 2026-10-28): the
 	// rig's channel and the bridge's transmit power. Both are setting *values*: the panel owns
 	// their drafts and commits them with its shared Save, so this group only edits them. Scan is
 	// an immediate action that fills the channel draft, never commits it.

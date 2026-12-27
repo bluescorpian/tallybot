@@ -3,7 +3,7 @@
  * suggested ESP-NOW channel. Pure: the orchestrator (`app.ts`) runs the scan and emits the result.
  *
  * The score is a stand-in for how busy a channel is, since the radio offers no measure of airtime
- * (`docs/spec/esp-now-channel-selection.md`, "Rejected"): each access point within
+ * (`docs/decisions.md`, 2026-10-28, "Rejected"): each access point within
  * {@link OVERLAP_CHANNELS} of a channel adds its {@link accessPointWeight}. 20 MHz channels sit
  * 5 MHz apart, so an AP four channels away still overlaps; five away is clear. A nearer AP is
  * not counted as worse than a farther overlapping one: both contend for the same air, and the
