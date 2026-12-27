@@ -121,7 +121,6 @@ test("another folder whose name starts with the home folder's is left alone", ()
 
 test(
   "another folder whose name continues the home folder's after a dot is left alone",
-  { todo: "bug: homeRedactor turns /home/jo.smith into ~.smith; its lookahead doesn't count a dot as part of a name" },
   () => {
     assert.equal(homeRedactor("/home/jo")("/home/jo.smith/x"), "/home/jo.smith/x");
   },

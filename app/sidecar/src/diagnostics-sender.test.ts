@@ -374,7 +374,6 @@ test("a 429's Retry-After is respected", async () => {
 
 test(
   "a Retry-After too long to be a date is a failure like any other",
-  { todo: "bug: state throws RangeError building retryAt; the app reads it on \"change\", so #send rejects and the sidecar exits" },
   async () => {
     // In the app a "change" listener reads the state; here only the last line does, so it is what fails.
     const r = await rig(ON);
