@@ -8,6 +8,7 @@
  */
 
 import { type FileHandle, open, readFile, readdir } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -68,12 +69,26 @@ export interface ReportHead {
   state: unknown;
 }
 
+/**
+ * Replaces the user's home folder with `~`: log lines hold file paths, and on Windows those name the
+ * account. Matches it with single, doubled (inside JSON or a quoted path) or forward slashes, and in
+ * any case, since Windows paths ignore it.
+ */
+export function homeRedactor(home: string): (text: string) => string {
+  const parts = home.split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // A home of "/" or "C:\" names nobody, and would match nearly everything.
+  if (parts.filter((part) => part !== "").length < 2) return (text) => text;
+  const pattern = new RegExp(`${parts.join("[\\\\/]+")}(?![\\p{L}\\p{N}_-])`, "giu");
+  return (text) => text.replace(pattern, "~");
+}
+
 /** Read the entries of `window` from the logs in `dir`. A log that doesn't exist yet is empty. */
 export async function collectLogs(dir: string, window: LogWindow, signal: AbortSignal): Promise<LogText[]> {
   const names = await readdir(dir);
   const logs: LogText[] = [];
+  const redact = homeRedactor(homedir());
   for (const name of LOG_NAMES) {
-    logs.push({ name, entries: await readLog(dir, name, rotations(names, name), window, signal) });
+    logs.push({ name, entries: await readLog(dir, name, rotations(names, name), window, redact, signal) });
   }
   return logs;
 }
@@ -96,6 +111,7 @@ async function readLog(
   name: string,
   files: readonly string[],
   window: LogWindow,
+  redact: (text: string) => string,
   signal: AbortSignal,
 ): Promise<LogEntry[]> {
   const entries: LogEntry[] = [];
@@ -104,11 +120,12 @@ async function readLog(
   const add = (line: string): void => {
     const stamp = STAMP.exec(line);
     if (!stamp) {
-      if (current) current.text += `${line}\n`;
+      if (current) current.text += `${redact(line)}\n`;
       return;
     }
     const time = Date.parse(`${stamp[1]}T${stamp[2]}`);
-    current = time > (window.after ?? -Infinity) && time <= window.until ? { time, text: `${line}\n` } : null;
+    const wanted = time > (window.after ?? -Infinity) && time <= window.until;
+    current = wanted ? { time, text: `${redact(line)}\n` } : null;
     if (current) entries.push(current);
   };
 
