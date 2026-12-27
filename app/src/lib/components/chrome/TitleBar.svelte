@@ -204,7 +204,7 @@
 		height: var(--titlebar-h);
 		padding: 0 6px 0 20px;
 		background: var(--chrome);
-		border-bottom: 1px solid oklch(0.84 0.005 250);
+		border-bottom: 1px solid oklch(0.14 0.003 260);
 		box-sizing: border-box;
 	}
 	/* the app's own buttons, apart from the window's */
@@ -213,7 +213,7 @@
 		gap: 2px;
 		margin-left: 8px;
 		padding-left: 8px;
-		border-left: 1px solid oklch(0.82 0.005 250);
+		border-left: 1px solid var(--border);
 	}
 
 	.controls {

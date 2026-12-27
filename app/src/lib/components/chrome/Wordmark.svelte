@@ -4,9 +4,9 @@
 
 <style>
 	.wordmark {
-		font-size: 1rem;
-		font-weight: 650;
-		letter-spacing: -0.015em;
+		font-size: 1.25rem;
+		font-weight: 300;
+		letter-spacing: -0.01em;
 		line-height: 1;
 		color: var(--foreground);
 		pointer-events: none;

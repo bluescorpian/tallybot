@@ -66,7 +66,7 @@
 			</div>
 		{:else if st.status === "current" || st.status === "idle"}
 			<div class="center">
-				<CircleCheck class="size-7 text-[oklch(0.6_0.15_150)]" />
+				<CircleCheck class="size-7 text-[oklch(0.76_0.15_150)]" />
 				<Dialog.Title class="text-lg font-semibold tracking-tight">TallyBot is up to date</Dialog.Title>
 				<Dialog.Description>You have the latest version, {updater.currentVersion}.</Dialog.Description>
 			</div>

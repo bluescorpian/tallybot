@@ -18,16 +18,16 @@
 	// identify and unassign. It is deliberately a *flat shadcn* surface, not a
 	// moulded board element — standard UI sits on top of the canvas.
 	//
-	// The light itself (TallyLightPcb, a locked primitive) is the trigger/anchor:
+	// The light itself (TallyLight, a locked primitive) is the trigger/anchor:
 	// we render it inside the trigger button via bits-ui's `child` snippet so the
-	// button carries all the a11y + positioning, and the PCB stays a plain <div>
+	// button carries all the a11y + positioning, and the lamp stays a plain <div>
 	// (no nested <button>).
 	import {
 		Popover,
 		PopoverContent,
 		PopoverTrigger,
 	} from "$lib/components/ui/popover/index.js";
-	import TallyLightPcb from "$lib/components/board/TallyLightPcb.svelte";
+	import TallyLight from "$lib/components/board/TallyLight.svelte";
 	import BrightnessBar from "$lib/components/board/BrightnessBar.svelte";
 	import DeviceConfig from "$lib/components/board/DeviceConfig.svelte";
 	import DeviceWifi from "$lib/components/board/DeviceWifi.svelte";
@@ -134,11 +134,11 @@
 				class:reveal={revealing}
 				aria-label={`Light ${light.mac} — assign or flash`}
 			>
-				<TallyLightPcb mac={light.mac} label={light.label} state={light.state} {wired} />
+				<TallyLight mac={light.mac} label={light.label} state={light.state} {wired} />
 				{#if light.firmwareOutdated}
 					<!-- Static badge on the corner, like an app-icon badge: findable at a glance,
 					     never animated, so it doesn't pull focus mid-show. Drawn on the trigger so
-					     the locked PCB primitive stays untouched. -->
+					     the lamp itself stays untouched. -->
 					<span class="fw-badge" title="Firmware update available"
 						><ArrowUp class="size-2.5" strokeWidth={3} /></span
 					>
@@ -385,7 +385,7 @@
 			box-shadow: 0 0 0 4px transparent;
 		}
 	}
-	/* Trigger wraps the locked PCB primitive; keep it a clean reset that
+	/* Trigger wraps the lamp; keep it a clean reset that
 	   preserves the light's press + focus affordance. */
 	.light-trigger {
 		position: relative;
@@ -414,7 +414,7 @@
 		border-radius: 50%;
 		background: var(--primary);
 		color: var(--primary-foreground);
-		box-shadow: 0 0 0 2px var(--board);
+		box-shadow: 0 0 0 2px var(--well);
 		pointer-events: none;
 	}
 	.link-badge {
@@ -428,7 +428,7 @@
 		border-radius: 50%;
 		background: var(--foreground);
 		color: var(--background);
-		box-shadow: 0 0 0 2px var(--board);
+		box-shadow: 0 0 0 2px var(--well);
 		pointer-events: none;
 	}
 	.light-trigger:focus-visible {

@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	// The program-output gate's visual modes:
 	//   rest  — connected, nothing live: closed contact, grey
-	//   hot   — live signal passing through: closed contact, signal blue
+	//   hot   — live signal passing through: closed contact, lit
 	//   cut   — override active: the contact is open, red
 	//   inert — source disconnected: dimmed (no signal to gate)
 	export type GateMode = "hot" | "rest" | "cut" | "inert";
@@ -34,22 +34,22 @@
 
 <style>
 	.gate {
-		--ink: oklch(0.62 0.006 250);
+		--ink: oklch(0.6 0.004 260);
 		display: block;
 		width: 100%;
 	}
 	.body {
-		fill: var(--background);
-		stroke: var(--ink);
-		stroke-width: 2;
+		fill: var(--well);
+		stroke: oklch(0.42 0.004 260);
+		stroke-width: 1.5;
 	}
 	.wire {
 		fill: none;
 		stroke: var(--ink);
-		stroke-width: 3;
+		stroke-width: 2.5;
 	}
 	.terminal {
-		fill: var(--background);
+		fill: var(--well);
 		stroke: var(--ink);
 		stroke-width: 2;
 	}
@@ -60,6 +60,6 @@
 		--ink: var(--destructive);
 	}
 	.inert {
-		--ink: oklch(0.78 0.004 250);
+		--ink: oklch(0.44 0.004 260);
 	}
 </style>

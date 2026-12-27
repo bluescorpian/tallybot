@@ -5,7 +5,7 @@
 // types in `$lib/boardState.ts`, which is where the "all states" interpretation
 // (unknown→idle on keys, unknown→fault on lights, override, offline/setup) lives.
 import type { InputState } from "./InputKey.svelte";
-import type { LightState } from "./TallyLightPcb.svelte";
+import type { LightState } from "./TallyLight.svelte";
 import type { DeviceTransport, DeviceWifiState, TransportMode } from "$ipc";
 
 export type { InputState, LightState };

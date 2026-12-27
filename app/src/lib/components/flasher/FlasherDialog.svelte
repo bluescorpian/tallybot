@@ -71,7 +71,7 @@
 	import * as Select from "$lib/components/ui/select";
 	import * as RadioGroup from "$lib/components/ui/radio-group";
 	import BrightnessBar, { toLevel, LEVELS } from "$lib/components/board/BrightnessBar.svelte";
-	import TallyLightPcb from "$lib/components/board/TallyLightPcb.svelte";
+	import TallyLight from "$lib/components/board/TallyLight.svelte";
 	import { TRANSPORT_MODES, BRIDGE_LABEL, BRIDGE_DESC } from "$lib/components/board/transportModes";
 	import WifiCredentials, { cleanSsid, credentialsProblem } from "$lib/components/board/WifiCredentials.svelte";
 	import type { Flasher, FlashStage, FlashTarget } from "$lib/flasher/flasher";
@@ -384,7 +384,7 @@
 				</ul>
 			{:else if !job}
 				<div class="plug">
-					<div class="unit"><TallyLightPcb mac="" label="" ariaLabel="A tally light board" /></div>
+					<div class="unit"><TallyLight mac="" label="" ariaLabel="A tally light board" /></div>
 					<div class="plug-text">
 						<h3>Plug a board into this PC by USB</h3>
 						<p>A brand-new board to set up as a light, or an existing light to update or reinstall.</p>
@@ -424,7 +424,7 @@
 
 				{#if view === "plug"}
 					<div class="plug">
-						<div class="unit"><TallyLightPcb mac={job.mac ?? ""} label={job.kind === "light" ? (name ?? "") : ""} /></div>
+						<div class="unit"><TallyLight mac={job.mac ?? ""} label={job.kind === "light" ? (name ?? "") : ""} /></div>
 						<div class="plug-text">
 						{#if replug}
 							<h3>Plug {name ?? "the board"} back in</h3>
@@ -452,7 +452,7 @@
 					</div>
 				{:else if view === "found"}
 					<div class="plug">
-						<div class="unit"><TallyLightPcb mac={job.mac ?? ""} label={job.kind === "light" ? (name ?? "") : ""} wired /></div>
+						<div class="unit"><TallyLight mac={job.mac ?? ""} label={job.kind === "light" ? (name ?? "") : ""} wired /></div>
 						<div class="plug-text"><h3>Found {name ?? "the board"} on USB</h3></div>
 					</div>
 				{:else if view === "review"}
@@ -1201,7 +1201,7 @@
 		font-weight: 600;
 	}
 	.outcome.ok :global(svg) {
-		color: oklch(0.6 0.15 150);
+		color: oklch(0.76 0.15 150);
 	}
 	.outcome.bad {
 		border-color: color-mix(in oklch, var(--destructive), transparent 70%);

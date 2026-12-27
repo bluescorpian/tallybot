@@ -8,44 +8,45 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-	--titlebar-h: 40px; /* custom frameless titlebar; the settings sheet and dialog backdrops start below it */
-	/* Neutral equipment greys, one hue (250). The switcher panel is the only dark surface, so
-	   the eye lands on the keys first. */
-	--chrome: oklch(0.905 0.004 250); /* titlebar */
-	--board: oklch(0.945 0.003 250); /* the bench everything sits on; trays derive from it */
-	--panel: oklch(0.275 0.008 250); /* switcher body */
-	--panel-foreground: oklch(0.96 0.003 250);
-	--panel-muted: oklch(0.76 0.008 250); /* secondary text on the panel, 7:1 */
-	--background: oklch(0.99 0.001 250);
-	--foreground: oklch(0.2 0.008 250);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.141 0.005 285.823);
-	--popover: oklch(0.99 0.001 250);
-	--popover-foreground: oklch(0.2 0.008 250);
-	--primary: oklch(0.53 0.17 252); /* UI accent (azure); white text on it passes AA */
-	--signal: oklch(0.64 0.13 225); /* energised signal path: active traces, gate, USB link */
-	/* Tally state — approximates the device LED states in docs/architecture.md, but tuned for
-	   skeuomorphic realism over LED-exact match: the UI mimics a real ATEM switch face.
-	   Live 255,0,0 · Preview 0,255,0 · Idle = light grey (the switch's unlit-but-present
-	   key; device LED is a dim white 30,30,30). Disconnected is a *light* state, not an
-	   input one — it greys out rather than using a tally colour. */
-	--live: oklch(61.797% 0.24643 23.602);
-	--preview: oklch(77.167% 0.24613 144.546);
-	--idle: oklch(0.74 0.003 286);
-	/* Brightness/level — warm amber, the "light level" colour for the per-device
-	   brightness bar in the light picker. Not a tally/signal colour (those are
-	   red/green/grey + cyan), so it reads as its own "warmth/intensity" axis. */
-	--brightness: oklch(0.81 0.16 78);
-	--primary-foreground: oklch(0.97 0.014 254.604);
-	--secondary: oklch(0.94 0.004 250);
-	--secondary-foreground: oklch(0.21 0.006 285.885);
-	--muted: oklch(0.955 0.003 250);
-	--muted-foreground: oklch(0.46 0.012 250);
-	--accent: oklch(0.945 0.004 250);
-	--accent-foreground: oklch(0.21 0.006 285.885);
-	--destructive: oklch(0.577 0.245 27.325);
-	--border: oklch(0.875 0.005 250);
-	--input: oklch(0.86 0.005 250);
+	--titlebar-h: 44px; /* custom frameless titlebar; the settings sheet and dialog backdrops start below it */
+	/* One material throughout, after Blackmagic's own hardware and ATEM Software Control: matte
+	   charcoal, frosted silicone keys lit from inside, orange for what's active. A single dark
+	   theme, not a mode: there is no light one and no toggle. */
+	color-scheme: dark;
+	--chrome: oklch(0.2 0.003 260); /* titlebar */
+	--board: oklch(0.255 0.003 260); /* the bench */
+	--well: oklch(0.21 0.003 260); /* recessed: columns, dock, readouts */
+	--panel: oklch(0.31 0.004 260); /* raised: the switcher's body */
+	--silicone: oklch(0.63 0.006 260); /* an unlit key or lens */
+	/* a fine powder-coat grain for the bench and the switcher body */
+	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 -.2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.16'/%3E%3C/svg%3E");
+
+	--background: oklch(0.215 0.003 260); /* fields */
+	--foreground: oklch(0.94 0.003 260);
+	--card: oklch(0.29 0.004 260);
+	--card-foreground: var(--foreground);
+	--popover: oklch(0.29 0.004 260);
+	--popover-foreground: var(--foreground);
+	--primary: oklch(0.74 0.155 58); /* the one accent: selection, focus, main actions */
+	--primary-foreground: oklch(0.19 0.02 58);
+	--signal: var(--primary); /* the energised path; blue is left to a light that lost its signal */
+	/* Tally colours as they look through frosted plastic: --x is the rim, --x-core the hot spot
+	   over the LED. The device LEDs themselves are pure 255,0,0 / 0,255,0 (docs/led.md). */
+	--live: oklch(0.6 0.225 24);
+	--live-core: oklch(0.74 0.17 20);
+	--preview: oklch(0.67 0.185 148);
+	--preview-core: oklch(0.84 0.16 150);
+	--idle: var(--silicone);
+	--brightness: oklch(0.8 0.145 75); /* light level in a light's menu */
+	--secondary: oklch(0.36 0.004 260);
+	--secondary-foreground: var(--foreground);
+	--muted: oklch(0.335 0.004 260);
+	--muted-foreground: oklch(0.74 0.004 260);
+	--accent: oklch(0.37 0.005 260);
+	--accent-foreground: var(--foreground);
+	--destructive: oklch(0.72 0.17 24);
+	--border: oklch(0.4 0.004 260);
+	--input: oklch(0.44 0.004 260);
 	--ring: var(--primary);
 	--chart-1: oklch(0.809 0.105 251.813);
 	--chart-2: oklch(0.623 0.214 259.815);
@@ -61,40 +62,6 @@
 	--sidebar-accent-foreground: oklch(0.21 0.006 285.885);
 	--sidebar-border: oklch(0.92 0.004 286.32);
 	--sidebar-ring: oklch(0.705 0.015 286.067);
-}
-
-.dark {
-	--background: oklch(0.141 0.005 285.823);
-	--foreground: oklch(0.985 0 0);
-	--card: oklch(0.21 0.006 285.885);
-	--card-foreground: oklch(0.985 0 0);
-	--popover: oklch(0.21 0.006 285.885);
-	--popover-foreground: oklch(0.985 0 0);
-	--primary: oklch(0.424 0.199 265.638);
-	--primary-foreground: oklch(0.97 0.014 254.604);
-	--secondary: oklch(0.274 0.006 286.033);
-	--secondary-foreground: oklch(0.985 0 0);
-	--muted: oklch(0.274 0.006 286.033);
-	--muted-foreground: oklch(0.705 0.015 286.067);
-	--accent: oklch(0.274 0.006 286.033);
-	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.704 0.191 22.216);
-	--border: oklch(1 0 0 / 10%);
-	--input: oklch(1 0 0 / 15%);
-	--ring: oklch(0.552 0.016 285.938);
-	--chart-1: oklch(0.809 0.105 251.813);
-	--chart-2: oklch(0.623 0.214 259.815);
-	--chart-3: oklch(0.546 0.245 262.881);
-	--chart-4: oklch(0.488 0.243 264.376);
-	--chart-5: oklch(0.424 0.199 265.638);
-	--sidebar: oklch(0.21 0.006 285.885);
-	--sidebar-foreground: oklch(0.985 0 0);
-	--sidebar-primary: oklch(0.623 0.214 259.815);
-	--sidebar-primary-foreground: oklch(0.97 0.014 254.604);
-	--sidebar-accent: oklch(0.274 0.006 286.033);
-	--sidebar-accent-foreground: oklch(0.985 0 0);
-	--sidebar-border: oklch(1 0 0 / 10%);
-	--sidebar-ring: oklch(0.552 0.016 285.938);
 }
 
 @theme inline {

@@ -1,10 +1,10 @@
 <script lang="ts">
-	// Board (docs/design.md → "Concept", "Layout") — the assembled PCB-schematic canvas.
+	// Board (docs/design.md → "Concept", "Layout") — the whole rig: switcher, wiring, lights.
 	//
 	// Layout (top → bottom):
 	//   the switcher panel: SourceChip strip, then a key per input with the camera's name under it
 	//   traces from every key, meeting at the ProgramGate and fanning back out
-	//   a tray per input holding its lights (TallyLightPcb), directly below its key
+	//   a tray per input holding its lights (TallyLight), directly below its key
 	//   BoardDock: unassigned lights, along the bottom
 	//
 	// It is purely presentational and driven by an already-resolved view-model (see
@@ -330,14 +330,13 @@
 
 <style>
 	.board {
-		--trace-rest: oklch(0.76 0.005 250);
 		/* shared by the columns and the dock: one recessed tray */
-		--tray: color-mix(in oklab, var(--board), black 5%);
-		--tray-edge: inset 0 1px 2px oklch(0 0 0 / 0.14), 0 1px 0 oklch(1 0 0 / 0.7);
+		--tray: var(--well);
+		--tray-edge: inset 0 1px 3px oklch(0 0 0 / 0.5), 0 1px 0 oklch(0.34 0.004 260);
 		flex: 1 1 auto;
 		min-width: 0;
 		overflow: hidden;
-		background: var(--board);
+		background: var(--grain), var(--board);
 	}
 	.scroller {
 		width: 100%;
@@ -366,16 +365,17 @@
 		opacity: 0.5;
 	}
 
-	/* the switcher's body: one solid slab, a lit top edge and a short shadow onto the bench */
+	/* the switcher's body: a powder-coated slab standing on the bench */
 	.panel {
 		position: absolute;
 		box-sizing: border-box;
-		border-radius: 12px;
-		background: var(--panel);
-		color: var(--panel-foreground);
+		border-radius: 16px;
+		background: var(--grain), linear-gradient(180deg, oklch(0.335 0.004 260), var(--panel));
 		box-shadow:
-			inset 0 1px 0 oklch(0.42 0.008 250),
-			0 2px 6px oklch(0 0 0 / 0.28);
+			inset 0 1px 0 oklch(0.46 0.004 260),
+			inset 0 -1px 0 oklch(0.2 0.003 260),
+			0 0 0 1px oklch(0.17 0.003 260),
+			0 6px 14px oklch(0 0 0 / 0.35);
 	}
 	.strip {
 		padding: 0 20px;
@@ -408,7 +408,7 @@
 		text-overflow: ellipsis;
 	}
 	.name.live {
-		font-weight: 650;
+		font-weight: 600;
 	}
 	.no-inputs {
 		display: flex;
@@ -416,12 +416,12 @@
 		gap: 2px;
 		padding: 14px 20px;
 		font-size: 0.8125rem;
-		color: var(--panel-muted);
+		color: var(--muted-foreground);
 	}
 	.no-inputs strong {
 		font-size: 0.875rem;
 		font-weight: 600;
-		color: var(--panel-foreground);
+		color: var(--foreground);
 	}
 
 	.tray {
@@ -445,7 +445,7 @@
 		box-sizing: border-box;
 		padding: 0 18px;
 		border-radius: 8px;
-		border: 1.5px dashed oklch(0.7 0.006 250);
+		border: 1.5px dashed oklch(0.46 0.004 260);
 		font-size: 0.8125rem;
 		color: var(--muted-foreground);
 	}

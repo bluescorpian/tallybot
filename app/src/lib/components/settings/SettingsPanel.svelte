@@ -762,7 +762,7 @@
 			color: var(--destructive);
 		}
 		.field-msg.ok {
-			color: oklch(0.55 0.13 150);
+			color: oklch(0.76 0.15 150);
 		}
 	}
 

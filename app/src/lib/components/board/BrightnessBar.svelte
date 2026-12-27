@@ -146,7 +146,7 @@
 		flex: 1;
 		height: 1.75rem;
 		border-radius: 6px;
-		background: var(--muted);
+		background: var(--background);
 		box-shadow: inset 0 1px 2px 0 oklch(0 0 0 / 0.08);
 		overflow: hidden;
 		cursor: default;
@@ -174,7 +174,7 @@
 		/* dark text reads over both the amber fill and the empty track; a faint
 		   light halo keeps it legible right at the fill edge. */
 		color: var(--foreground);
-		text-shadow: 0 0 2px oklch(1 0 0 / 0.5);
+		text-shadow: 0 0 3px oklch(0 0 0 / 0.7);
 		pointer-events: none;
 	}
 </style>

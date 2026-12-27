@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A signal trace: one stroked path, grey at rest, `--signal` blue when active. Renders a bare
+	// A signal trace: a groove cut in the bench, with light running along it when active. Renders a bare
 	// <path>, so it must sit inside a parent <svg> (the board draws every trace in one overlay).
 	interface Props {
 		/** SVG path data (vertical, horizontal and 45° runs only). */
@@ -10,17 +10,30 @@
 	let { d, active = false }: Props = $props();
 </script>
 
-<path class="trace" class:active {d} />
+{#if active}
+	<path class="light" {d} />
+{:else}
+	<path class="lip" {d} />
+	<path class="groove" {d} />
+{/if}
 
 <style>
-	.trace {
+	path {
 		fill: none;
-		stroke: var(--trace-rest);
-		stroke-width: 3;
 		stroke-linejoin: round;
 	}
-	.trace.active {
+	.groove {
+		stroke: oklch(0.17 0.003 260);
+		stroke-width: 5;
+	}
+	/* the groove's lower edge catching the light */
+	.lip {
+		stroke: oklch(0.37 0.004 260);
+		stroke-width: 5;
+		transform: translateY(1px);
+	}
+	.light {
 		stroke: var(--signal);
-		stroke-width: 4;
+		stroke-width: 2.5;
 	}
 </style>

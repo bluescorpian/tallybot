@@ -1,8 +1,8 @@
 <script lang="ts" module>
 	/**
 	 * Source link lifecycle as the switcher panel shows it:
-	 *   connected    — reachable; a steady lamp and the IP.
-	 *   connecting   — first attempt after a source was saved; the lamp is a spinner.
+	 *   connected    — reachable; the IP in a readout.
+	 *   connecting   — first attempt after a source was saved; a spinner.
 	 *   disconnected — was reachable, now lost; the engine reconnects on its own, so this is a
 	 *                  spinner too ("Reconnecting…").
 	 *   unconfigured — no source set yet: a button into Settings.
@@ -30,7 +30,6 @@
 	{:else}
 		<div class="status">
 			{#if status === "connected"}
-				<span class="lamp" aria-hidden="true"></span>
 				Connected
 				{#if ip}<span class="ip select-text">{ip}</span>{/if}
 			{:else}
@@ -61,14 +60,8 @@
 		align-items: center;
 		gap: 8px;
 		font-size: 0.8125rem;
-		color: var(--panel-muted);
+		color: var(--muted-foreground);
 		white-space: nowrap;
-	}
-	.lamp {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: oklch(0.72 0.13 235);
 	}
 	.spinner {
 		box-sizing: border-box;
@@ -76,7 +69,7 @@
 		height: 12px;
 		border-radius: 50%;
 		border: 2px solid oklch(0.45 0.006 250);
-		border-top-color: var(--panel-foreground);
+		border-top-color: var(--foreground);
 		animation: source-spin 0.8s linear infinite;
 	}
 	@keyframes source-spin {
@@ -85,25 +78,29 @@
 		}
 	}
 	.ip {
+		padding: 5px 10px;
+		border-radius: 5px;
+		background: oklch(0.15 0.003 260);
+		box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.6), 0 1px 0 oklch(0.42 0.004 260);
 		font-family: var(--font-mono);
-		color: var(--panel-foreground);
+		color: var(--primary);
 	}
 	.setup {
 		height: 30px;
 		padding: 0 14px;
 		border: none;
 		border-radius: 6px;
-		background: var(--panel-foreground);
-		color: var(--panel);
+		background: var(--primary);
+		color: var(--primary-foreground);
 		font-size: 0.8125rem;
 		font-weight: 600;
 		cursor: pointer;
 	}
 	.setup:hover {
-		background: white;
+		background: color-mix(in oklab, var(--primary), white 15%);
 	}
 	.setup:focus-visible {
-		outline: 2px solid var(--panel-foreground);
+		outline: 2px solid var(--ring);
 		outline-offset: 3px;
 	}
 </style>
