@@ -256,6 +256,29 @@ export interface Fault {
   foundIp?: string;
 }
 
+/** What sending diagnostics is doing right now, as {@link DiagnosticsState.activity}. */
+export type DiagnosticsActivity =
+  | { kind: "idle" }
+  /** Send now was pressed; it goes out once the switcher has been away for a minute. */
+  | { kind: "queued" }
+  | { kind: "sending" }
+  /**
+   * The last attempt failed, or the setting couldn't be saved. `reason` is whole sentences for the
+   * operator; `retryAt` (ISO 8601) is when it is tried again, or null when it won't be by itself.
+   */
+  | { kind: "failed"; reason: string; retryAt: string | null };
+
+/** Sending the logs to the developer (`diagnostics-sender.ts`): opt-in, held in its own file. */
+export interface DiagnosticsState {
+  /** Whether logs are sent automatically. Off until the operator turns it on. */
+  enabled: boolean;
+  /** The random id this installation's reports carry, or null until one is needed. */
+  installId: string | null;
+  /** When the last report that arrived was made (ISO 8601), or null. */
+  lastSentAt: string | null;
+  activity: DiagnosticsActivity;
+}
+
 /** The full state snapshot the engine produces and the UI renders. */
 export interface AppState {
   source: Source;
@@ -268,6 +291,11 @@ export interface AppState {
   faults: Fault[];
   /** The rig-wide ESP-NOW channel and bridge power, and the lights that can't follow a change. */
   espnow: EspNowSettings;
+  /**
+   * Sending diagnostics, or null when this engine has nowhere to send them (a dev entry without
+   * `TALLYBOT_DIAGNOSTICS_URL`), in which case the UI shows nothing about it.
+   */
+  diagnostics: DiagnosticsState | null;
   /**
    * True when the sidecar is running against the fake ATEM (the dev entry point,
    * `tools/src/sidecar-fake-main.ts`). The UI uses it to make the board's input keys
@@ -530,6 +558,20 @@ export interface SetPowerTestCommand {
   enabled: boolean;
 }
 
+/** Turn sending diagnostics on or off. Off also cancels one queued or in progress. */
+export interface SetDiagnosticsCommand {
+  type: "setDiagnostics";
+  enabled: boolean;
+}
+
+/**
+ * Send diagnostics once, even with automatic sending off. Queued while the switcher is connected;
+ * progress is in {@link DiagnosticsState.activity}.
+ */
+export interface SendDiagnosticsCommand {
+  type: "sendDiagnostics";
+}
+
 export type UiCommand =
   | AssignDeviceCommand
   | UnassignDeviceCommand
@@ -546,7 +588,9 @@ export type UiCommand =
   | SetBridgeCommand
   | SetEspNowChannelCommand
   | SetBridgeTxPowerCommand
-  | SetPowerTestCommand;
+  | SetPowerTestCommand
+  | SetDiagnosticsCommand
+  | SendDiagnosticsCommand;
 
 // ── Transport (NDJSON over stdio) ───────────────────────────────────────────────
 
@@ -578,6 +622,8 @@ export const COMMAND_TYPES = [
   "setEspNowChannel",
   "setBridgeTxPower",
   "setPowerTest",
+  "setDiagnostics",
+  "sendDiagnostics",
 ] as const satisfies readonly UiCommand["type"][];
 
 const eventTypes = new Set<string>(EVENT_TYPES);

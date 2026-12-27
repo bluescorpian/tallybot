@@ -24,12 +24,14 @@ import { FakeAtem } from "./atem-sim.ts";
 import { DEV_STATE_FILE, devMixEffectCount } from "./dev-config.ts";
 
 import { AtemSource } from "../../app/sidecar/src/atem.ts";
-import { loadRuntimeConfig } from "../../app/sidecar/src/config.ts";
+import { diagnosticsUrl, loadRuntimeConfig } from "../../app/sidecar/src/config.ts";
 import { describeFatal, startDiagnostics } from "../../app/sidecar/src/diagnostics.ts";
+import { DiagnosticsSender } from "../../app/sidecar/src/diagnostics-sender.ts";
 import { IpcBridge } from "../../app/sidecar/src/ipc-bridge.ts";
 import { macTail } from "../../app/sidecar/src/protocol.ts";
 import { scanNetwork } from "../../app/sidecar/src/scanner.ts";
 import { ConfigStore } from "../../app/sidecar/src/store.ts";
+import { APP_VERSION } from "../../app/sidecar/src/version.ts";
 import { createSidecar, runUntilClosed } from "../../app/sidecar/src/wiring.ts";
 
 // `TALLYBOT_STATE_FILE` wins; otherwise the dev tmpdir state. The log goes beside it, as in production.
@@ -41,6 +43,12 @@ const { logFile, diag, exitAfterFlush } = startDiagnostics(config.logFile);
 
 async function main(): Promise<void> {
   const store = await ConfigStore.load(config.stateFile);
+  // No default: a dev run sends diagnostics only where TALLYBOT_DIAGNOSTICS_URL points it.
+  const endpoint = diagnosticsUrl(process.env, null);
+  const diagnostics =
+    endpoint === null
+      ? null
+      : await DiagnosticsSender.load({ endpoint, stateFile: config.stateFile, appVersion: APP_VERSION, log: diag });
 
   const fakeAtem = new FakeAtem({
     inputCount: 4,
@@ -54,7 +62,7 @@ async function main(): Promise<void> {
   // The same composition root as production (`wiring.ts`): USB provisioning, a real ESP32-C3 on
   // USB (relayed by the Rust shell) alongside LAN devices, and the ESP-NOW transport, so a bridge
   // + relayed lights work in dev exactly as in production.
-  const { app, deviceServer } = createSidecar({ atem, ipc, store, log: diag, scanNetwork, dev: true });
+  const { app, deviceServer } = createSidecar({ atem, ipc, store, diagnostics, log: diag, scanNetwork, dev: true });
 
   // Dev-only: mirror device TLOG lines (USB LOG frames) to stderr as well as the log file, so
   // firmware-side events (bridge enter/exit, session loss, every SET_COLOR rendered) show in the

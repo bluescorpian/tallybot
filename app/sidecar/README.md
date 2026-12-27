@@ -61,12 +61,13 @@ Releases package it into one binary with esbuild + [pkg] (`pnpm run build:binary
 
 ## Runtime configuration
 
-The sidecar reads one setting from the environment, resolved for every entry in
+The sidecar reads two settings from the environment, resolved for every entry in
 [`src/config.ts`](src/config.ts):
 
 | Variable | Effect |
 |----------|--------|
 | `TALLYBOT_STATE_FILE` | Path of the persisted config (`state.json`). The diagnostic log, `sidecar.log`, is written beside it. Unset or empty: the entry's default. |
+| `TALLYBOT_DIAGNOSTICS_URL` | Where diagnostics are POSTed when the operator opts in. Unset or empty: the real service for `main.ts` (`pnpm start` included); nowhere for the fake-ATEM dev entry, which then hides the setting. `pnpm sidecar-dev` never sends any. |
 
 The packaged app always sets it: the Tauri shell points it at `state.json` in the OS app-config
 dir (`%APPDATA%\com.tallybot.app` on Windows, `~/.config/com.tallybot.app` on Linux), where the

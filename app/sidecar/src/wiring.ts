@@ -8,7 +8,7 @@
  * collaborator is added here once, and every entry gets it.
  */
 
-import { type AtemSourcePort, type EspNowBridgePort, type IpcPort, SidecarApp, type StorePort } from "./app.ts";
+import { type AtemSourcePort, type DiagnosticsPort, type EspNowBridgePort, type IpcPort, SidecarApp, type StorePort } from "./app.ts";
 import { type CompositeMember, CompositeDeviceServer } from "./composite-device-server.ts";
 import { DeviceServer, type DeviceServerOptions } from "./device-server.ts";
 import { EspNowTransport } from "./espnow-transport.ts";
@@ -23,6 +23,8 @@ export interface SidecarInputs {
   /** The UI channel; it also carries the USB bridge the shell relays (the `IpcBridge` is both). */
   ipc: IpcPort & UsbBridgePort;
   store: StorePort;
+  /** Sends diagnostics to the developer; an entry that leaves it out never sends any. */
+  diagnostics?: DiagnosticsPort | null;
   /** Where the orchestrator writes diagnostics. */
   log: (message: string) => void;
   /** The subnet sweep behind the settings "Scan" and the search for an ATEM that moved. */
@@ -79,6 +81,7 @@ export function createSidecar(inputs: SidecarInputs): Sidecar {
     wifiScan: deviceServer,
     store: inputs.store,
     ipc: inputs.ipc,
+    diagnostics: inputs.diagnostics ?? null,
     log: inputs.log,
     scanNetwork: inputs.scanNetwork,
     dev: inputs.dev ?? false,

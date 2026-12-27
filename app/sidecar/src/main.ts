@@ -17,12 +17,14 @@
 import { Atem } from "atem-connection";
 
 import { type AtemLike, AtemSource } from "./atem.ts";
-import { loadRuntimeConfig, xdgStateFile } from "./config.ts";
+import { DIAGNOSTICS_URL, diagnosticsUrl, loadRuntimeConfig, xdgStateFile } from "./config.ts";
 import { describeFatal, startDiagnostics } from "./diagnostics.ts";
+import { DiagnosticsSender } from "./diagnostics-sender.ts";
 import { IpcBridge } from "./ipc-bridge.ts";
 import { macTail } from "./protocol.ts";
 import { scanNetwork } from "./scanner.ts";
 import { ConfigStore } from "./store.ts";
+import { APP_VERSION } from "./version.ts";
 import { createSidecar, runUntilClosed } from "./wiring.ts";
 
 // The shell points `TALLYBOT_STATE_FILE` at the OS app-config dir; a standalone run falls back to
@@ -33,15 +35,21 @@ const config = loadRuntimeConfig(process.env, xdgStateFile(process.env));
 const { logFile, diag, exitAfterFlush } = startDiagnostics(config.logFile);
 
 async function main(): Promise<void> {
-  diag(`tallybot sidecar starting (pid ${process.pid}); log file ${logFile.path}`);
+  diag(`tallybot sidecar ${APP_VERSION} starting (pid ${process.pid}); log file ${logFile.path}`);
   const store = await ConfigStore.load(config.stateFile);
+  const diagnostics = await DiagnosticsSender.load({
+    endpoint: diagnosticsUrl(process.env, DIAGNOSTICS_URL),
+    stateFile: config.stateFile,
+    appVersion: APP_VERSION,
+    log: diag,
+  });
 
   // The real Atem's typings are broader than the slice we use; the AtemLike seam is
   // the single point that absorbs that, so the rest of the sidecar stays library-free.
   const atem = new AtemSource(new Atem() as unknown as AtemLike);
   const ipc = new IpcBridge();
 
-  const { app, deviceServer } = createSidecar({ atem, ipc, store, log: diag, scanNetwork });
+  const { app, deviceServer } = createSidecar({ atem, ipc, store, diagnostics, log: diag, scanNetwork });
 
   // Every device line, INFO included, goes to the file only: a bridge on firmware before 1.3 sends one
   // a second, which would drown everything else on stderr. The operator sees a light's WARN/ERROR

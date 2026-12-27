@@ -1,5 +1,6 @@
 /**
- * The sidecar's runtime configuration: where its state and diagnostic log live.
+ * The sidecar's runtime configuration: where its state and diagnostic log live, and where
+ * diagnostics are sent.
  *
  * Every entry (production `main.ts`, the `cargo tauri dev` fake-ATEM entry and the REPL in
  * `tools/`) resolves these through {@link loadRuntimeConfig}, so the override rules and the
@@ -31,6 +32,20 @@ export const LOG_FILE_NAME = "sidecar.log";
 export function loadRuntimeConfig(env: NodeJS.ProcessEnv, defaultStateFile: string): RuntimeConfig {
   const stateFile = env[STATE_FILE_ENV] || defaultStateFile;
   return { stateFile, logFile: join(dirname(stateFile), LOG_FILE_NAME) };
+}
+
+/** The environment variable that overrides where diagnostics are sent. */
+export const DIAGNOSTICS_URL_ENV = "TALLYBOT_DIAGNOSTICS_URL";
+
+/** The service that receives diagnostics. Only `main.ts` may default to it, so a dev run can't reach it. */
+export const DIAGNOSTICS_URL = "https://tallybot.hrry.sh/v1/reports";
+
+/**
+ * Where diagnostics go: a non-empty `TALLYBOT_DIAGNOSTICS_URL`, else the entry's own default. Null
+ * means nowhere, and the entry runs without a sender.
+ */
+export function diagnosticsUrl<T extends string | null>(env: NodeJS.ProcessEnv, defaultUrl: T): string | T {
+  return env[DIAGNOSTICS_URL_ENV] || defaultUrl;
 }
 
 /**

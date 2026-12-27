@@ -168,7 +168,7 @@ export interface DeviceColor {
 
 export interface EngineResult {
   /** The snapshot to emit to the UI, less the faults the orchestrator owns and adds. */
-  state: Omit<AppState, "faults" | "espnow">;
+  state: Omit<AppState, "faults" | "espnow" | "diagnostics">;
   /** Target LED colour for every *online* device (offline devices are omitted). */
   colors: DeviceColor[];
 }

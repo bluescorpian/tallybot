@@ -37,6 +37,7 @@ import type {
   DeviceFirmware,
   DeviceTransport,
   DeviceWifiState,
+  DiagnosticsState,
   EspNowSettings,
   LogLevelName,
   SidecarEvent,
@@ -181,6 +182,21 @@ export interface StorePort {
   flush(): Promise<void>;
 }
 
+/** Sending diagnostics to the developer ({@link DiagnosticsSender}); nothing here throws or rejects. */
+export interface DiagnosticsPort {
+  readonly state: DiagnosticsState;
+  setEnabled(enabled: boolean): void;
+  sendNow(): void;
+  /** Nothing is sent while the switcher is connected, so the sender must hear of every change. */
+  setSwitcherConnected(connected: boolean): void;
+  /** A light reported its firmware version, which reports carry. */
+  noteFirmware(mac: string, version: string): void;
+  pcSlept(): void;
+  tick(elapsedMs: number): void;
+  stop(): Promise<void>;
+  on(event: "change", listener: () => void): unknown;
+}
+
 export interface IpcPort {
   send(event: SidecarEvent): void;
   notice(level: LogLevelName, message: string): void;
@@ -264,9 +280,12 @@ const REFRESH_PERIOD_MS = HOST_SILENCE_TIMEOUT_MS / KEYFRAMES_PER_LINK_TIMEOUT;
 
 /**
  * Tick of the background watch over what can fail without an event: the bridge leaving bridge mode
- * (`bridge-watch.ts`) and the ATEM moving to another address (`atem-finder.ts`).
+ * (`bridge-watch.ts`), the ATEM moving to another address (`atem-finder.ts`) and the PC having
+ * slept. It also times the diagnostics sender.
  */
 const WATCH_TICK_MS = 1000;
+/** A watch tick this late means the PC was asleep: the event loop never stalls for so long. */
+const SLEEP_GAP_MS = 10_000;
 
 const TX_POWER_BYTE: Record<BridgeTxPower, number> = {
   full: BRIDGE_TX_POWER.FULL,
@@ -303,6 +322,8 @@ export interface SidecarAppDeps {
   wifiScan: WifiScanPort;
   store: StorePort;
   ipc: IpcPort;
+  /** Sends diagnostics to the developer; null (the default) when this entry has nowhere to send them. */
+  diagnostics?: DiagnosticsPort | null;
   /** Where to log diagnostics (defaults to stderr; stdout is protocol-only). */
   log?: (message: string) => void;
   /** Override the animation timer (tests inject a steppable clock). */
@@ -319,6 +340,8 @@ export interface SidecarAppDeps {
   refreshMs?: number;
   /** Override the background watch's timer (tests inject a steppable clock); ticks every {@link WATCH_TICK_MS}. */
   watchClock?: AnimationClock;
+  /** Override the wall clock (epoch ms) that shows the watch the PC slept. */
+  now?: () => number;
   /** Override the one-shot timer behind the FIRMWARE wait (tests inject a steppable one). */
   schedule?: Schedule;
   /** The subnet sweep behind the settings "Scan" and the {@link AtemFinder} (injected so tests don't open sockets). */
@@ -329,6 +352,14 @@ export interface SidecarAppDeps {
    * production leaves it false.
    */
   dev?: boolean;
+}
+
+/** E.g. "42 s", "47 min" or "3 h 5 min". */
+function describeDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
 function linkState(weak: boolean | null): Device["link"] {
@@ -357,12 +388,14 @@ export class SidecarApp {
   readonly #wifiScan: WifiScanPort;
   readonly #store: StorePort;
   readonly #ipc: IpcPort;
+  readonly #diagnostics: DiagnosticsPort | null;
   readonly #log: (message: string) => void;
   readonly #animClock: AnimationClock;
   readonly #animTickMs: number;
   readonly #refreshClock: AnimationClock;
   readonly #refreshMs: number;
   readonly #watchClock: AnimationClock;
+  readonly #now: () => number;
   readonly #schedule: Schedule;
   readonly #scanNetwork: (log: (message: string) => void) => Promise<SourceScanHit[]>;
   readonly #dev: boolean;
@@ -422,6 +455,8 @@ export class SidecarApp {
   #stopRefresh: (() => void) | null = null;
   /** Stops the background watch, or null while the app isn't running. */
   #stopWatch: (() => void) | null = null;
+  /** Wall-clock time of the last watch tick (epoch ms). */
+  #watchedAt = 0;
   /** Elapsed animation time (ms); the flash phase and breathe envelope are both derived from it. */
   #animMs = 0;
 
@@ -437,12 +472,14 @@ export class SidecarApp {
     this.#wifiScan = deps.wifiScan;
     this.#store = deps.store;
     this.#ipc = deps.ipc;
+    this.#diagnostics = deps.diagnostics ?? null;
     this.#log = deps.log ?? ((message) => process.stderr.write(`${message}\n`));
     this.#animClock = deps.animClock ?? realAnimationClock;
     this.#animTickMs = deps.animTickMs ?? ANIM_TICK_MS;
     this.#refreshClock = deps.refreshClock ?? realAnimationClock;
     this.#refreshMs = deps.refreshMs ?? REFRESH_PERIOD_MS;
     this.#watchClock = deps.watchClock ?? realAnimationClock;
+    this.#now = deps.now ?? Date.now;
     this.#schedule = deps.schedule ?? realSchedule;
     this.#scanNetwork = deps.scanNetwork;
     this.#dev = deps.dev ?? false;
@@ -475,6 +512,7 @@ export class SidecarApp {
     });
 
     this.#ipc.on("command", (command) => void this.#run(command));
+    this.#diagnostics?.on("change", () => this.#sync());
 
     this.#server.on("deviceConnected", ({ mac, version }) => {
       this.#online.set(mac, version);
@@ -530,6 +568,7 @@ export class SidecarApp {
     this.#server.on("firmware", ({ mac, version }) => {
       this.#stopFirmwareWait(mac);
       this.#firmwareOverdue.delete(mac);
+      this.#diagnostics?.noteFirmware(mac, version);
       if (this.#firmware.get(mac) === version) return;
       this.#firmware.set(mac, version);
       this.#log(`device ${mac} runs firmware ${version}`);
@@ -592,6 +631,7 @@ export class SidecarApp {
     this.#atem.on("change", (snapshot) => {
       this.#logAtemTransition(this.#source, snapshot);
       this.#source = snapshot;
+      this.#diagnostics?.setSwitcherConnected(snapshot.connection === "connected");
       this.#atemFinder.setUnanswered(snapshot.connection === "connecting" ? snapshot.ip : null);
       // A source that answers, or one the operator stopped wanting, has no connect fault left.
       if (snapshot.connection !== "connecting") this.#faults.clear("atem");
@@ -626,6 +666,7 @@ export class SidecarApp {
     this.#sync();
     // Begin the periodic keyframe re-send (runs for the app's whole life — see REFRESH_PERIOD_MS).
     this.#stopRefresh = this.#refreshClock.start(this.#refreshMs, () => this.#refresh());
+    this.#watchedAt = this.#now();
     this.#stopWatch = this.#watchClock.start(WATCH_TICK_MS, () => this.#watch());
   }
 
@@ -639,9 +680,11 @@ export class SidecarApp {
     this.#stopWatch = null;
     for (const mac of [...this.#firmwareWait.keys()]) this.#stopFirmwareWait(mac);
     this.#ipc.close();
+    const diagnosticsStopped = this.#diagnostics?.stop(); // before the ATEM's goodbye reads as "it left"
     await this.#atem.disconnect();
     await this.#server.stop();
     await this.#store.flush();
+    await diagnosticsStopped;
   }
 
   // ── Commands from the UI ─────────────────────────────────────────────────────
@@ -776,6 +819,12 @@ export class SidecarApp {
         if (!command.enabled) this.#powerTest.stop("turned off in settings");
         this.#sync();
         break;
+      case "setDiagnostics":
+        this.#diagnostics?.setEnabled(command.enabled);
+        break;
+      case "sendDiagnostics":
+        this.#diagnostics?.sendNow();
+        break;
       case "scanSources":
         void this.#scan();
         break;
@@ -789,6 +838,19 @@ export class SidecarApp {
         this.#sync();
         break;
     }
+  }
+
+  /**
+   * Log it when the PC slept (or its clock jumped ahead, which looks the same from here): lights drop
+   * then, and nothing else in the log would say why.
+   */
+  #noteSleep(): void {
+    const now = this.#now();
+    const gap = now - this.#watchedAt - WATCH_TICK_MS;
+    this.#watchedAt = now;
+    if (gap < SLEEP_GAP_MS) return;
+    this.#log(`the PC slept for ${describeDuration(gap)}`);
+    this.#diagnostics?.pcSlept();
   }
 
   /**
@@ -822,6 +884,8 @@ export class SidecarApp {
   // ── The background watch ─────────────────────────────────────────────────────────
 
   #watch(): void {
+    this.#noteSleep();
+    this.#diagnostics?.tick(WATCH_TICK_MS);
     this.#atemFinder.tick(WATCH_TICK_MS);
     if (!this.#bridgeWatch.tick(WATCH_TICK_MS)) return;
     const mac = this.#store.bridgeMac;
@@ -1203,7 +1267,13 @@ export class SidecarApp {
     const faults = this.#faults.list();
     this.#ipc.send({
       type: "state",
-      state: { ...state, faults, espnow: this.#espnowSettings(), ...(this.#dev ? { dev: true } : {}) },
+      state: {
+        ...state,
+        faults,
+        espnow: this.#espnowSettings(),
+        diagnostics: this.#diagnostics?.state ?? null,
+        ...(this.#dev ? { dev: true } : {}),
+      },
     });
   }
 
