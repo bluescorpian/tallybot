@@ -170,6 +170,7 @@ test("the device snapshot carries identity, assignment, and brightness through",
     ssid: null,
     bridge: false,
     espnowChannel: null,
+    link: null,
   });
 });
 

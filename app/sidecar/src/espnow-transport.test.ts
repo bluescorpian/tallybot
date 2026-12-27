@@ -385,6 +385,59 @@ test("a LOG from a known light keeps it alive past the timeout, like a HEARTBEAT
   }
 });
 
+test("a silence of 30 s or more is logged when it ends, and a shorter one isn't", () => {
+  const clock = makeClock();
+  const usb = new FakeUsb();
+  const espnow = new EspNowTransport(usb.asUsb(), { now: clock.now });
+  const logs: LogEntry[] = [];
+  espnow.on("log", (e) => logs.push(e));
+  usb.relay(BRIDGE, LIGHT, helloInner(5));
+
+  clock.advance(29_000);
+  usb.relay(BRIDGE, LIGHT, HEARTBEAT);
+  assert.equal(logs.length, 0);
+
+  clock.advance(45_000);
+  usb.relay(BRIDGE, LIGHT, HEARTBEAT);
+  usb.relay(BRIDGE, LIGHT, HEARTBEAT);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0]!.level, "info");
+  assert.match(logs[0]!.text, /45/);
+
+  clock.advance(60_000);
+  usb.relay(BRIDGE, LIGHT, helloInner(5)); // a relink ends a silence too
+  assert.equal(logs.length, 2);
+});
+
+test("a known light's LINK_STATS surfaces as linkStats; an unknown light's is dropped", () => {
+  const usb = new FakeUsb();
+  const espnow = new EspNowTransport(usb.asUsb());
+  const reported: unknown[] = [];
+  espnow.on("linkStats", (i) => reported.push(i));
+  const inner = Uint8Array.of(DeviceMessageType.LINK_STATS, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 4, 78);
+
+  usb.relay(BRIDGE, LIGHT, inner);
+  assert.deepEqual(reported, []);
+  usb.relay(BRIDGE, LIGHT, helloInner(5));
+  usb.relay(BRIDGE, LIGHT, inner);
+  assert.deepEqual(reported, [
+    { mac: LIGHT, stats: { colorsReceived: 1, acked: 2, failed: 3, linkTimeouts: 4, txPower: 78 } },
+  ]);
+});
+
+test("sendTxPower relays SET_TX_POWER to the light through the bridge, and fails with no bridge", () => {
+  const usb = new FakeUsb();
+  const espnow = new EspNowTransport(usb.asUsb());
+  assert.equal(espnow.sendTxPower(LIGHT, 34), false);
+  espnow.setBridgeMac(BRIDGE);
+  assert.equal(espnow.sendTxPower(LIGHT, 34), true);
+  assert.equal(usb.relays[0]!.bridgeMac, BRIDGE);
+  assert.deepEqual(
+    [...usb.relays[0]!.payload],
+    [ServerMessageType.RELAY, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, ServerMessageType.SET_TX_POWER, 34],
+  );
+});
+
 test("a corrupt relayed inner payload is surfaced as an error, not a crash", () => {
   const usb = new FakeUsb();
   const espnow = new EspNowTransport(usb.asUsb());

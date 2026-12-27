@@ -114,12 +114,50 @@ test("fully-default device entries are pruned from the file", async () => {
   });
 });
 
-test("a corrupt file falls back to defaults instead of throwing", async () => {
+test("a corrupt file falls back to defaults instead of throwing, and is kept as .corrupt", async () => {
   await withTempFile(async (path) => {
     await writeFile(path, "{ this is not json", "utf8");
     const store = await ConfigStore.load(path);
     assert.equal(store.sourceIp, null);
     assert.deepEqual(store.devices(), []);
+
+    await store.setSourceIp("10.0.0.5"); // the save that overwrites the original
+    assert.equal(await readFile(`${path}.corrupt`, "utf8"), "{ this is not json");
+  });
+});
+
+test("a file saved with a byte-order mark loads normally", async () => {
+  await withTempFile(async (path) => {
+    await writeFile(path, `\uFEFF${JSON.stringify({ version: 1, sourceIp: "10.0.0.9", devices: {} })}`, "utf8");
+    assert.equal((await ConfigStore.load(path)).sourceIp, "10.0.0.9");
+  });
+});
+
+test("the power test can't be switched on unless the file already has it as a boolean", async () => {
+  await withTempFile(async (path) => {
+    for (const extra of [{}, { powerTest: "yes" }]) {
+      await writeFile(path, JSON.stringify({ version: 1, devices: {}, ...extra }), "utf8");
+      const store = await ConfigStore.load(path);
+      await store.setPowerTest(true);
+      assert.equal(store.powerTest, null);
+
+      await store.setSourceIp("10.0.0.5");
+      assert.ok(!("powerTest" in JSON.parse(await readFile(path, "utf8"))), "a save doesn't reveal it");
+    }
+  });
+});
+
+test("a power test in the file can be turned off and on, and off survives a reload", async () => {
+  await withTempFile(async (path) => {
+    await writeFile(path, JSON.stringify({ version: 1, powerTest: true, devices: {} }), "utf8");
+    const store = await ConfigStore.load(path);
+    assert.equal(store.powerTest, true);
+
+    await store.setPowerTest(false);
+    const reloaded = await ConfigStore.load(path);
+    assert.equal(reloaded.powerTest, false, "off, not forgotten: it can still be turned back on");
+    await reloaded.setPowerTest(true);
+    assert.equal((await ConfigStore.load(path)).powerTest, true);
   });
 });
 

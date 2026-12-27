@@ -285,3 +285,15 @@ test("a device unplugged mid-scan fails the scan", async () => {
   bridge.feed({ type: "usbDeviceDisconnected", mac: MAC });
   assert.equal(await settled(scan!), "rejected");
 });
+
+test("a BRIDGE_STATS frame becomes a bridgeStats event naming the bridge it came from", () => {
+  const bridge = new FakeBridge();
+  const usb = new UsbTransport(bridge);
+  const stats: unknown[] = [];
+  usb.on("bridgeStats", (s) => stats.push(s));
+  bridge.feed({ type: "usbDeviceConnected", mac: MAC, version: 5 });
+
+  const payload = Uint8Array.of(DeviceMessageType.BRIDGE_STATS, 1, 1, 2, 3, 4, 5, 6, 0, 3, 0, 1);
+  bridge.feed({ type: "usbFrame", mac: MAC, payloadHex: toHex(payload) });
+  assert.deepEqual(stats, [{ bridgeMac: MAC, lights: [{ mac: "01:02:03:04:05:06", acked: 3, failed: 1 }] }]);
+});

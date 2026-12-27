@@ -1,8 +1,8 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { type AddressInfo, type Socket, createConnection, createServer } from "node:net";
-import { createSocket } from "node:dgram";
+import { Socket as UdpSocket, createSocket } from "node:dgram";
 
 import { DeviceServer } from "./device-server.ts";
 import {
@@ -295,6 +295,44 @@ test("the server answers a TALLY_FIND with its TCP port", async () => {
     assert.deepEqual(parseDiscoveryResponse(data.toString("utf8")), { port: server.tcpPort });
   } finally {
     client.close();
+    await server.stop();
+  }
+});
+
+test("a failing discovery broadcast is logged when it starts and when it recovers, and is never an error", { timeout: 5000 }, async () => {
+  const free = createSocket("udp4");
+  free.bind(0, LOCAL);
+  await once(free, "listening");
+  const discoveryPort = free.address().port;
+  await new Promise<void>((resolve) => free.close(() => resolve()));
+
+  let failure: Error | null = new Error("send ENETUNREACH");
+  let sends = 0;
+  const send = mock.method(UdpSocket.prototype, "send", (...args: unknown[]) => {
+    sends++;
+    (args.at(-1) as (err: Error | null) => void)(failure);
+  });
+  const logs: string[] = [];
+  const errors: Error[] = [];
+  const server = new DeviceServer({ tcpPort: 0, discoveryPort, host: LOCAL, announceIntervalMs: 2, log: (m) => logs.push(m) });
+  server.on("error", (err) => errors.push(err));
+  /** Wait until at least three more broadcasts have gone out. */
+  const broadcasts = async (): Promise<void> => {
+    const until = sends + 3;
+    while (sends < until) await new Promise((resolve) => setTimeout(resolve, 2));
+  };
+  try {
+    await server.start();
+    await broadcasts();
+    assert.equal(logs.length, 1, "logged once, not on every attempt");
+    assert.match(logs[0]!, /ENETUNREACH/);
+
+    failure = null;
+    await broadcasts();
+    assert.equal(logs.length, 2, "and once when it works again");
+    assert.deepEqual(errors, []);
+  } finally {
+    send.mock.restore();
     await server.stop();
   }
 });

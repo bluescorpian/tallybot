@@ -108,6 +108,7 @@ class FakeStore implements StorePort {
   sourceIp: string | null = null;
   bridgeMac: string | null = null;
   espnowChannel = 1;
+  powerTest: boolean | null = null;
   /** When set, every write fails with it (the change still lands in memory, as ConfigStore's does). */
   failWrites: Error | null = null;
   readonly #devices = new Map<string, DeviceConfig>();
@@ -127,6 +128,10 @@ class FakeStore implements StorePort {
   }
   setEspnowChannel(channel: number): Promise<void> {
     this.espnowChannel = channel;
+    return this.#written();
+  }
+  setPowerTest(enabled: boolean): Promise<void> {
+    if (this.powerTest !== null) this.powerTest = enabled;
     return this.#written();
   }
   noteReported(mac: string, report: DeviceReport): Promise<void> {
@@ -230,6 +235,11 @@ class FakeProvisioning extends EventEmitter implements ProvisioningPort {
 /** Records the bridge MAC the orchestrator routes ESP-NOW colours through. */
 class FakeEspNow implements EspNowBridgePort {
   readonly bridgeMacs: Array<string | null> = [];
+  readonly txPowers: Array<{ mac: string; txPower: number }> = [];
+  sendTxPower(mac: string, txPower: number): boolean {
+    this.txPowers.push({ mac, txPower });
+    return true;
+  }
   setBridgeMac(mac: string | null): void {
     this.bridgeMacs.push(mac);
   }
@@ -284,6 +294,9 @@ interface Harness {
   espnow: FakeEspNow;
   anim: FakeAnimClock;
   refresh: FakeAnimClock;
+  /** One step is one second of the background watch. */
+  watch: FakeAnimClock;
+  logs: string[];
 }
 
 function setup(
@@ -298,6 +311,8 @@ function setup(
   const espnow = new FakeEspNow();
   const anim = new FakeAnimClock();
   const refresh = new FakeAnimClock();
+  const watch = new FakeAnimClock();
+  const logs: string[] = [];
   const app = new SidecarApp({
     atem,
     deviceServer: server,
@@ -308,13 +323,14 @@ function setup(
     animClock: anim,
     animTickMs: FLASH_HALF_MS, // one step == one flash half-cycle, so flash tests read as toggles
     refreshClock: refresh, // steppable so the keyframe re-send is deterministic (no real timer)
-    log: () => {},
+    watchClock: watch,
+    log: (message) => logs.push(message),
     scanNetwork: () => Promise.resolve([]),
     ...overrides,
     // No scan reaches a device unless a test injects one.
     wifiScan: overrides.wifiScan ?? { scanWifi: () => null },
   });
-  return { app, server, atem, ipc, store, provisioning, espnow, anim, refresh };
+  return { app, server, atem, ipc, store, provisioning, espnow, anim, refresh, watch, logs };
 }
 
 /** Let an async command handler (which awaits the store) settle. */
@@ -1491,4 +1507,347 @@ test("a device whose STATUS confirms it is bridging counts as the bridge in the 
   provisioning.emitStatus(LIGHT, { mode: Transport.ESPNOW, wifiState: "idle", rssi: null, ssid: "", channel: 1, bridge: true });
   await tick();
   assert.deepEqual(scannerOf(ipc), { mac: LIGHT, bridge: true });
+});
+
+// ── The background watch: bridge mode and the ATEM's address ─────────────────────
+
+/** Bring up a designated, cabled bridge. */
+async function withBridge(h: Harness, version: number): Promise<void> {
+  h.store.bridgeMac = BRIDGE;
+  await h.app.start();
+  bringUpUsb(h, BRIDGE, version);
+}
+
+const statusOf = (bridge: boolean) => ({
+  mode: Transport.WIFI,
+  wifiState: "idle" as DeviceWifiState,
+  rssi: null,
+  ssid: "",
+  channel: 1,
+  bridge,
+});
+
+test("a bridge that left bridge mode with its port open is noticed and put back", async () => {
+  const h = setup();
+  await withBridge(h, 4);
+  h.provisioning.emitStatus(BRIDGE, statusOf(true));
+  h.provisioning.bridgeCalls.length = 0;
+  h.provisioning.statusRequested.length = 0;
+
+  for (let s = 0; s < 10; s++) h.watch.step();
+  assert.ok(h.provisioning.statusRequested.includes(BRIDGE), "the bridge is asked, since it may not say so itself");
+  h.provisioning.emitStatus(BRIDGE, statusOf(true));
+  assert.deepEqual(h.provisioning.bridgeCalls, [], "a healthy bridge is left alone");
+
+  h.provisioning.emitStatus(BRIDGE, statusOf(false));
+  assert.deepEqual(h.provisioning.bridges.at(-1), { mac: BRIDGE, enabled: true });
+  assert.equal(h.provisioning.bridgeCalls.length, 1);
+});
+
+test("a bridge that refuses bridge mode is retried ever more slowly, but never given up on", async () => {
+  const h = setup();
+  await withBridge(h, 4);
+  h.provisioning.requestStatus = (mac) => {
+    h.provisioning.emitStatus(mac, statusOf(false));
+    return true;
+  };
+  h.provisioning.bridgeCalls.length = 0;
+  const minutes: number[] = [];
+  for (let minute = 0; minute < 10; minute++) {
+    const before = h.provisioning.bridgeCalls.length;
+    for (let s = 0; s < 60; s++) h.watch.step();
+    minutes.push(h.provisioning.bridgeCalls.length - before);
+  }
+  assert.ok(minutes[0]! >= 2, `retried promptly at first: ${minutes}`);
+  assert.ok(minutes.slice(3).every((sent) => sent === 1), `then about once a minute: ${minutes}`);
+});
+
+test("a bridge that is scanning is neither polled nor told to bridge until the scan ends", async () => {
+  let finish!: (aps: WifiAccessPoint[]) => void;
+  const h = setup(connectedSource(), {
+    wifiScan: fakeWifiScan(() => new Promise((resolve) => (finish = resolve))),
+  });
+  await withBridge(h, 4);
+  h.ipc.command({ type: "scanWifi" });
+  h.provisioning.bridgeCalls.length = 0;
+  h.provisioning.statusRequested.length = 0;
+
+  for (let s = 0; s < 20; s++) h.watch.step();
+  h.provisioning.emitStatus(BRIDGE, statusOf(false));
+  assert.deepEqual(h.provisioning.statusRequested, []);
+  assert.deepEqual(h.provisioning.bridgeCalls, []);
+
+  finish([]);
+  await tick();
+  for (let s = 0; s < 5; s++) h.watch.step();
+  assert.deepEqual(h.provisioning.statusRequested, [BRIDGE], "the watch resumes");
+  h.provisioning.emitStatus(BRIDGE, statusOf(false));
+  assert.equal(h.provisioning.bridgeCalls.length, 1);
+});
+
+const unanswered = (ip = "10.0.0.5"): SourceSnapshot => ({ ...connectedSource(), ip, connection: "connecting" });
+const offerOf = (ipc: FakeIpc) => faultsOf(ipc).find((f) => f.key === "atem")?.foundIp;
+
+/** Step the watch for `seconds`, letting any sweep it starts finish. */
+async function watchFor(h: Harness, seconds: number): Promise<void> {
+  for (let s = 0; s < seconds; s++) {
+    h.watch.step();
+    await tick();
+  }
+}
+
+test("an ATEM found elsewhere is offered, preferring the saved address's network, and never switched to", async () => {
+  const h = setup(connectedSource(), {
+    scanNetwork: async () => [
+      { ip: "10.0.0.77", product: "ATEM Mini" },
+      { ip: "192.168.1.4", product: "ATEM Mini Pro" },
+    ],
+  });
+  await h.app.start();
+  h.atem.set(unanswered("192.168.1.9"));
+  await watchFor(h, 10);
+  assert.equal(offerOf(h.ipc), undefined, "an ordinary reconnect is given time first");
+  await watchFor(h, 10);
+  assert.equal(offerOf(h.ipc), "192.168.1.4");
+
+  h.atem.emit("error", new Error("connect timed out"));
+  assert.equal(offerOf(h.ipc), "192.168.1.4", "the retry's own errors don't replace the offer");
+  assert.deepEqual(h.atem.connects, []);
+  assert.equal(h.store.sourceIp, null);
+
+  h.atem.set({ ...connectedSource(), ip: "192.168.1.9" });
+  assert.equal(faultsOf(h.ipc).length, 0, "withdrawn once the saved address answers");
+});
+
+test("changing the source withdraws an ATEM offer", async () => {
+  const h = setup(connectedSource(), { scanNetwork: async () => [{ ip: "10.0.0.77", product: null }] });
+  await h.app.start();
+  h.atem.set(unanswered());
+  await watchFor(h, 20);
+  assert.equal(offerOf(h.ipc), "10.0.0.77");
+
+  h.atem.connect = () => h.atem.set(unanswered("10.0.0.99")); // the new address doesn't answer either
+  h.ipc.command({ type: "setSource", ip: "10.0.0.99" });
+  await tick();
+  assert.equal(offerOf(h.ipc), undefined);
+});
+
+test("nothing is offered when the saved address itself answers the sweep", async () => {
+  const h = setup(connectedSource(), {
+    scanNetwork: async () => [
+      { ip: "10.0.0.4", product: null },
+      { ip: "10.0.0.5", product: null },
+    ],
+  });
+  await h.app.start();
+  h.atem.set(unanswered());
+  await watchFor(h, 20);
+  assert.equal(offerOf(h.ipc), undefined);
+});
+
+test("sweeps for a missing ATEM repeat with growing waits, and stop once it connects", async () => {
+  let second = 0;
+  const sweptAt: number[] = [];
+  const h = setup(connectedSource(), {
+    scanNetwork: async () => {
+      sweptAt.push(second);
+      return [];
+    },
+  });
+  await h.app.start();
+  h.atem.set(unanswered());
+  for (; second < 1200; second++) await watchFor(h, 1);
+  const waits = sweptAt.slice(1).map((at, i) => at - sweptAt[i]!);
+  assert.ok(waits.length >= 3, `keeps looking: ${sweptAt}`);
+  assert.ok(waits[0]! > sweptAt[0]! && waits[1]! > waits[0]! && waits[2]! > waits[1]!, `growing: ${waits}`);
+
+  h.atem.set(connectedSource());
+  const before = sweptAt.length;
+  await watchFor(h, 600);
+  assert.equal(sweptAt.length, before);
+});
+
+test("an operator's scan during a background sweep shares it and gets its results", async () => {
+  const hits = [{ ip: "10.0.0.77", product: "ATEM Mini" }];
+  let sweeps = 0;
+  let finish!: (found: typeof hits) => void;
+  const h = setup(connectedSource(), {
+    scanNetwork: () => {
+      sweeps++;
+      return new Promise((resolve) => (finish = resolve));
+    },
+  });
+  await h.app.start();
+  h.atem.set(unanswered());
+  await watchFor(h, 20);
+  h.ipc.command({ type: "scanSources" });
+  await watchFor(h, 120);
+  assert.equal(sweeps, 1);
+
+  finish(hits);
+  await tick();
+  const scan = h.ipc.events.filter((e) => e.type === "sourceScan").at(-1);
+  assert.deepEqual(scan, { type: "sourceScan", status: "done", found: hits, error: null });
+});
+
+test("each ATEM connection change is logged once, and tally changes aren't", async () => {
+  const h = setup();
+  await h.app.start();
+  h.logs.length = 0;
+  h.atem.set({ ...connectedSource(), programInput: 3 });
+  assert.deepEqual(h.logs, []);
+  h.atem.set(unanswered());
+  h.atem.set({ ...unanswered(), programInput: null });
+  assert.equal(h.logs.length, 1);
+  h.atem.set(connectedSource());
+  h.atem.set({ ...connectedSource(), previewInput: 3 });
+  assert.equal(h.logs.length, 2);
+});
+
+// ── ESP-NOW link quality and the power test ──────────────────────────────────────
+
+/** A designated bridge and one ESP-NOW light riding it. */
+async function withEspNowLight(h: Harness, version = 5): Promise<void> {
+  await withBridge(h, version);
+  h.provisioning.espnow.add(LIGHT);
+  h.server.connectDevice(LIGHT, version);
+}
+
+/** `seconds` of BRIDGE_STATS in which the light acknowledges `acked` of 4 sends a second. */
+function bridgeSeconds(h: Harness, seconds: number, acked: number): void {
+  for (let s = 0; s < seconds; s++) {
+    h.server.emit("bridgeStats", { bridgeMac: BRIDGE, lights: [{ mac: LIGHT, acked, failed: 4 - acked }] });
+  }
+}
+
+const linkOf = (h: Harness) => h.ipc.lastState()!.state.devices.find((d) => d.mac === LIGHT)!.link;
+
+test("the snapshot marks an ESP-NOW light's link once measured, and drops the mark when it goes or is cabled", async () => {
+  const h = setup();
+  await withEspNowLight(h);
+  assert.equal(linkOf(h), null, "nothing measured yet");
+  bridgeSeconds(h, 10, 4);
+  h.ipc.command({ type: "requestState" });
+  assert.equal(linkOf(h), "ok");
+  bridgeSeconds(h, 20, 0);
+  assert.equal(linkOf(h), "weak");
+
+  h.server.disconnectDevice(LIGHT);
+  h.ipc.command({ type: "requestState" });
+  assert.equal(h.ipc.lastState()!.state.devices.find((d) => d.mac === LIGHT)?.link, null);
+
+  h.server.connectDevice(LIGHT, 5);
+  assert.equal(linkOf(h), null, "what was measured before it went says nothing now");
+
+  h.provisioning.wired.add(LIGHT);
+  h.server.connectDevice(LIGHT, 5);
+  bridgeSeconds(h, 20, 0); // the bridge still holds the light it can no longer reach
+  h.ipc.command({ type: "requestState" });
+  assert.equal(linkOf(h), null);
+});
+
+test("a light's report of losing the bridge makes it weak, except the first one heard after an app restart", async () => {
+  const h = setup();
+  await withEspNowLight(h);
+  bridgeSeconds(h, 10, 4);
+  const stats = { colorsReceived: 1, acked: 1, failed: 0, linkTimeouts: 3, txPower: 78 };
+
+  h.provisioning.emit("log", { mac: LIGHT, level: "warn", text: "relink gap 5210ms timeout#3" });
+  h.server.emit("linkStats", { mac: LIGHT, stats }); // the same outage, told again
+  h.ipc.command({ type: "requestState" });
+  assert.equal(linkOf(h), "ok");
+
+  h.server.emit("linkStats", { mac: LIGHT, stats: { ...stats, linkTimeouts: 4 } });
+  assert.equal(linkOf(h), "weak");
+});
+
+test("the radio's own log lines never become operator faults", async () => {
+  const h = setup();
+  await withEspNowLight(h);
+  const lines = [
+    { mac: LIGHT, level: "warn", text: "relink gap 5210ms timeout#3" },
+    { mac: LIGHT, level: "warn", text: `ESP-NOW light ${LIGHT} expired: silent for 300 s` },
+    { mac: BRIDGE, level: "warn", text: "bridge 1s: relay_in=0 no_peer=2 peer_full=1 tx_ok=9" },
+  ];
+  for (const line of lines) h.provisioning.emit("log", line);
+  h.ipc.command({ type: "requestState" });
+  assert.deepEqual(faultsOf(h.ipc), []);
+
+  h.provisioning.emit("log", { mac: BRIDGE, level: "error", text: "radio init failed" });
+  assert.equal(faultsOf(h.ipc).length, 1, "a bridge's real trouble still is");
+});
+
+/** Keep the light's link weak, second by second, until the bridge's end is on trial at reduced power. */
+function untilBridgeReduced(h: Harness): void {
+  for (let s = 0; s < 60 && h.provisioning.bridgeCalls.at(-1)?.txPower !== 34; s++) bridgeSeconds(h, 1, 2);
+  assert.equal(h.provisioning.bridgeCalls.at(-1)?.txPower, 34, "a weak link gets reduced power tried");
+}
+
+test("without powerTest in the state file, a weak link changes no power and the command does nothing", async () => {
+  const h = setup();
+  await withEspNowLight(h);
+  h.ipc.command({ type: "setPowerTest", enabled: true });
+  await tick();
+  const sent = h.provisioning.bridgeCalls.length;
+  bridgeSeconds(h, 600, 2);
+
+  assert.equal(linkOf(h), "weak");
+  assert.equal(h.ipc.lastState()!.state.espnow.powerTest, null);
+  assert.equal(h.provisioning.bridgeCalls.length, sent);
+  assert.deepEqual(h.espnow.txPowers, []);
+});
+
+test("turning the power test off mid-run restores the operator's bridge power, and on lets it run again", async () => {
+  const h = setup();
+  h.store.powerTest = true;
+  await withEspNowLight(h);
+  untilBridgeReduced(h);
+  assert.equal(h.ipc.lastState()!.state.espnow.bridgeTxPower, "full", "the operator's setting isn't the test's to change");
+
+  h.ipc.command({ type: "setPowerTest", enabled: false });
+  await tick();
+  assert.equal(h.provisioning.bridgeCalls.at(-1)?.txPower, 78);
+  assert.equal(h.store.powerTest, false);
+  assert.equal(h.ipc.lastState()!.state.espnow.powerTest, false);
+  const sent = h.provisioning.bridgeCalls.length;
+  bridgeSeconds(h, 120, 2);
+  assert.equal(h.provisioning.bridgeCalls.length, sent, "off is off");
+
+  h.ipc.command({ type: "setPowerTest", enabled: true });
+  await tick();
+  bridgeSeconds(h, 300, 2);
+  assert.ok(h.provisioning.bridgeCalls.length > sent || h.espnow.txPowers.length > 0);
+});
+
+test("a bridge that leaves mid-test comes back at the operator's power", async () => {
+  const h = setup();
+  h.store.powerTest = true;
+  await withEspNowLight(h);
+  untilBridgeReduced(h);
+
+  h.server.disconnectDevice(BRIDGE);
+  h.server.connectDevice(BRIDGE, 5);
+  assert.equal(h.provisioning.bridgeCalls.at(-1)?.txPower, 78);
+});
+
+test("a bridge designated in place of one under test starts at the operator's power", async () => {
+  const h = setup();
+  h.store.powerTest = true;
+  await withEspNowLight(h);
+  untilBridgeReduced(h);
+
+  bringUpUsb(h, BRIDGE2, 4);
+  h.ipc.command({ type: "setBridge", mac: BRIDGE2 });
+  await tick();
+  assert.deepEqual(h.provisioning.bridgeCalls.at(-1), { mac: BRIDGE2, enabled: true, channel: 1, txPower: 78 });
+});
+
+test("with a bridge too old to report its sends, a light's link stays unmeasured", async () => {
+  const h = setup();
+  await withEspNowLight(h, 4);
+  for (const count of [1, 2]) {
+    h.provisioning.emit("log", { mac: LIGHT, level: "warn", text: `relink gap 5210ms timeout#${count}` });
+  }
+  h.ipc.command({ type: "requestState" });
+  assert.equal(linkOf(h), null);
 });

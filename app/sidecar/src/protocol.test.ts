@@ -29,6 +29,7 @@ import {
   setBridgePayload,
   setColorPayload,
   setTransportPayload,
+  setTxPowerPayload,
   setWifiPayload,
   supportsEspNow,
 } from "./protocol.ts";
@@ -371,6 +372,40 @@ test("decodeDeviceMessage rejects a SCAN_RESULT whose index or length is inconsi
   assert.throws(() => decodeDeviceMessage(Uint8Array.of(0x05, 0, 1, 6, 0xc0)), RangeError); // no ssidLen
 });
 
+// ── v5 link measurement ──────────────────────────────────────────────────────────
+
+test("decodeDeviceMessage reads LINK_STATS (0x08): big-endian counters, unsigned to their full width", () => {
+  const payload = Uint8Array.of(0x08, 0xff, 0, 0, 1, 0, 1, 0, 2, 0, 0, 3, 4, 0x80, 5, 34);
+  assert.deepEqual(decodeDeviceMessage(payload), {
+    kind: "linkStats",
+    colorsReceived: 0xff000001,
+    acked: 0x00010002,
+    failed: 0x00000304,
+    linkTimeouts: 0x8005,
+    txPower: 34,
+  });
+  assert.throws(() => decodeDeviceMessage(payload.subarray(0, 15)), RangeError);
+});
+
+test("decodeDeviceMessage reads BRIDGE_STATS (0x09) as one tally per light, and rejects a count that doesn't fit", () => {
+  const first = [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 1, 0x01, 0x02, 0x00, 0x03]; // acked 258, failed 3
+  const second = [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 2, 0, 0, 0, 4];
+  assert.deepEqual(decodeDeviceMessage(Uint8Array.of(0x09, 2, ...first, ...second)), {
+    kind: "bridgeStats",
+    lights: [
+      { mac: "aa:bb:cc:dd:ee:01", acked: 258, failed: 3 },
+      { mac: "aa:bb:cc:dd:ee:02", acked: 0, failed: 4 },
+    ],
+  });
+  assert.deepEqual(decodeDeviceMessage(Uint8Array.of(0x09, 0)), { kind: "bridgeStats", lights: [] });
+  assert.throws(() => decodeDeviceMessage(Uint8Array.of(0x09, 2, ...first)), RangeError);
+  assert.throws(() => decodeDeviceMessage(Uint8Array.of(0x09)), RangeError);
+});
+
+test("setTxPowerPayload is [0x09][quarter-dBm]", () => {
+  assert.deepEqual(setTxPowerPayload(34), Uint8Array.of(0x09, 34));
+});
+
 // ── MAC helpers ────────────────────────────────────────────────────────────────
 
 test("formatMac renders six bytes as a lower-case colon MAC", () => {
@@ -407,9 +442,9 @@ test("deviceCompatibility supports the range and names the stale side outside it
   assert.equal(deviceCompatibility(PROTOCOL_VERSION.CURRENT + 1), "app-too-old");
 });
 
-test("a protocol v4 device is supported and a v5 one means the app is too old", () => {
-  assert.equal(deviceCompatibility(4), "supported");
-  assert.equal(deviceCompatibility(5), "app-too-old");
+test("a protocol v5 device is supported and a v6 one means the app is too old", () => {
+  assert.equal(deviceCompatibility(5), "supported");
+  assert.equal(deviceCompatibility(6), "app-too-old");
 });
 
 test("isIPv4 accepts a dotted quad with octets 0-255 and nothing else", () => {

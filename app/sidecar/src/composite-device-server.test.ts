@@ -133,3 +133,15 @@ test("firmware is forwarded from any member, even one that doesn't own the devic
   tcp.emit("firmware", { mac: MAC, version: "1.1.0" });
   assert.deepEqual(reported, [{ mac: MAC, version: "1.1.0" }]);
 });
+
+test("link statistics are forwarded from the transport that reports them", () => {
+  const { usb, tcp, composite } = setup();
+  const reported: unknown[] = [];
+  composite.on("bridgeStats", (i) => reported.push(i));
+  composite.on("linkStats", (i) => reported.push(i));
+  const bridge = { bridgeMac: MAC, lights: [{ mac: MAC, acked: 3, failed: 1 }] };
+  const light = { mac: MAC, stats: { colorsReceived: 1, acked: 2, failed: 3, linkTimeouts: 4, txPower: 78 } };
+  usb.emit("bridgeStats", bridge);
+  tcp.emit("linkStats", light);
+  assert.deepEqual(reported, [bridge, light]);
+});
