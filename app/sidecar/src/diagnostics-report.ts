@@ -78,7 +78,7 @@ export function homeRedactor(home: string): (text: string) => string {
   const parts = home.split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   // A home of "/" or "C:\" names nobody, and would match nearly everything.
   if (parts.filter((part) => part !== "").length < 2) return (text) => text;
-  const pattern = new RegExp(`${parts.join("[\\\\/]+")}(?![\\p{L}\\p{N}_-])`, "giu");
+  const pattern = new RegExp(`${parts.join("[\\\\/]+")}(?!\\.?[\\p{L}\\p{N}_-])`, "giu");
   return (text) => text.replace(pattern, "~");
 }
 

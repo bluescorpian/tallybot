@@ -42,6 +42,7 @@ const UNSETTLED_MS = 1000;
 /** The service's limits (its wire contract). */
 const MAX_BODY_BYTES = 5_000_000;
 const REQUEST_TIMEOUT_MS = MINUTE_MS;
+const MAX_RETRY_AFTER_MS = 24 * 60 * MINUTE_MS;
 
 const FILE_NAME = "diagnostics.json";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -440,11 +441,14 @@ function rejection(response: Response, now: number): SendError {
   return new SendError(`something other than TallyBot's server answered (${status})`, { retriable: true });
 }
 
-/** A Retry-After header (seconds, or an HTTP date) as a wait in ms; 0 when absent or unreadable. */
+/**
+ * A Retry-After header (seconds, or an HTTP date) as a wait in ms; 0 when absent or unreadable, and
+ * never over a day: whatever answered may have sent nonsense, and a huge wait isn't a valid date.
+ */
 function parseRetryAfter(value: string | null, now: number): number {
   if (value === null) return 0;
   const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now;
-  return ms > 0 ? ms : 0;
+  return ms > 0 ? Math.min(ms, MAX_RETRY_AFTER_MS) : 0;
 }
 
 function describeNetworkError(err: unknown): string {
