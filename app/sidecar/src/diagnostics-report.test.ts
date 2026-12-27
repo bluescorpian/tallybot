@@ -88,11 +88,11 @@ test("rotated files are joined oldest first, and no other file beside them is re
   );
 });
 
-test("a file last written before the window is skipped, and no line of the window is lost by it", async () => {
+test("a rotated file last written before the window is skipped, and no line of the window is lost by it", async () => {
   const after = Date.UTC(2026, 9, 26, 17);
   const line = (time: number, text: string): string => `${new Date(time).toISOString()} ${text}\n`;
   const written: Record<string, number> = {
-    "sidecar.log": after + 2000,
+    "sidecar.log": after - 60_000, // Windows may leave the time of a file held open for writing stale
     "sidecar.log.1": after + 1, // rotated away just after the last report
     "sidecar.log.2": after - 1,
   };

@@ -330,6 +330,51 @@ test("a report the service refuses is next tried 6 hours later", async () => {
   assert.equal(r.reads.length, 2);
 });
 
+for (const [what, reply, wait] of [
+  ["cuts short the wait after an ordinary failure", () => new Response("", { status: 503 }), MINUTE],
+  [
+    "doesn't shorten a Retry-After",
+    () => new Response("", { status: 429, headers: { "Retry-After": "7200" } }),
+    2 * HOUR,
+  ],
+  ["doesn't shorten the wait after a refusal", () => new Response("", { status: 400 }), 6 * HOUR],
+] as const) {
+  test(`a wake ${what}, and the retry time shown is the real one`, async () => {
+    const r = await rig(ON);
+    r.service.reply = reply;
+    r.pass(MINUTE);
+    await uploading(r);
+    await r.settled();
+
+    let shown = r.sender.state.activity;
+    r.sender.on("change", () => (shown = r.sender.state.activity));
+    r.sender.pcSlept();
+    const { sentAt } = r.service.uploads[0]!.report;
+    assert.ok(shown.kind === "failed" && shown.retryAt !== null);
+    assert.equal(Date.parse(shown.retryAt) - Date.parse(sentAt), wait);
+    r.pass(wait - SECOND);
+    assert.equal(r.reads.length, 1);
+    r.pass(SECOND);
+    assert.equal(r.reads.length, 2);
+  });
+}
+
+test("a retry that finds nothing new to send shows the later time of the next one", async () => {
+  const r = await rig(ON);
+  r.logs.length = 0;
+  r.service.reply = () => new Response("", { status: 503 });
+  r.sender.sendNow(); // goes even with nothing new
+  await uploading(r);
+  await r.settled();
+
+  let shown = r.sender.state.activity;
+  r.sender.on("change", () => (shown = r.sender.state.activity));
+  r.pass(5 * MINUTE);
+  await until("the logs to be looked at", () => r.reads.length === 2);
+  assert.ok(shown.kind === "failed" && shown.retryAt !== null);
+  assert.equal(Date.parse(shown.retryAt), START + 20 * MINUTE);
+});
+
 test("a Send now that fails says so and isn't retried by itself", async () => {
   const r = await rig(null);
   r.service.reply = () => {
