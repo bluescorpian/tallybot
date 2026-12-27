@@ -4,7 +4,8 @@
 
 <script lang="ts">
 	// A single ATEM-style input key: center-lit, always-backlit, moulded number.
-	// Appearance is locked; size is container-driven (set the parent's width).
+	// Fills its parent, which sets both dimensions. Only a live key glows: on a wall of inputs the
+	// one on air has to win at a glance.
 	interface Props {
 		/** Number shown centered on the key face. */
 		n: number | string;
@@ -47,91 +48,56 @@
 <style>
 	.key {
 		--state: var(--idle);
-		--glow-pct: 60%; /* backlight strength, always on */
-		position: relative;
 		width: 100%;
-		aspect-ratio: 16 / 10;
+		height: 100%;
 		border: none;
-		/* Radius scales with the key so it reads the same at any size. The
-		   asymmetric % keeps the corners visually circular on the 16:10 box
-		   (h% · width ≈ v% · height). container-type lets the numeral scale too. */
-		container-type: size;
-		border-radius: 16% / 26%;
+		border-radius: 9px;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		color: oklch(
-			0.13 0 0 / 0.88
-		); /* near-solid black numeral, like the moulded key */
 		font: inherit;
-		/* center-lit: brightest in the middle, never a top white band */
-		background: radial-gradient(
-			115% 115% at 50% 42%,
-			color-mix(in oklch, var(--state), white 30%) 0%,
-			var(--state) 52%,
-			color-mix(in oklch, var(--state), black 13%) 100%
+		color: oklch(0.16 0.005 250);
+		/* a backlit moulded cap: lit evenly, falling off slightly toward the lower edge */
+		background: linear-gradient(
+			180deg,
+			color-mix(in oklab, var(--state), white 14%),
+			color-mix(in oklab, var(--state), black 8%)
 		);
-		/* last two shadows are the persistent backlight bloom */
 		box-shadow:
-			inset 0 1px 1px color-mix(in oklch, var(--state), white 35%),
-			inset 0 -3px 7px color-mix(in oklch, var(--state), black 28%),
-			0 2px 3px oklch(0 0 0 / 0.16),
-			0 7px 16px -9px oklch(0 0 0 / 0.4),
-			0 0 9px -1px color-mix(in oklch, var(--state) var(--glow-pct), transparent),
-			0 0 26px 1px
-				color-mix(
-					in oklch,
-					var(--state) calc(var(--glow-pct) * 0.55),
-					transparent
-				);
-		transition:
-			transform 0.08s ease,
-			box-shadow 0.25s ease,
-			background 0.25s ease;
+			inset 0 1px 0 color-mix(in oklab, var(--state), white 45%),
+			inset 0 -3px 0 color-mix(in oklab, var(--state), black 22%),
+			0 0 0 2px oklch(0.17 0.006 250),
+			0 3px 4px oklch(0 0 0 / 0.35);
+		transition: background 0.15s ease;
 	}
 	button.key {
 		cursor: pointer;
 	}
 	button.key:active {
 		transform: translateY(1px);
-		/* press deepens the body but keeps the backlight glowing */
-		box-shadow:
-			inset 0 1px 2px color-mix(in oklch, var(--state), black 22%),
-			inset 0 -1px 3px color-mix(in oklch, var(--state), black 28%),
-			0 1px 2px oklch(0 0 0 / 0.18),
-			0 0 9px -1px color-mix(in oklch, var(--state) var(--glow-pct), transparent),
-			0 0 26px 1px
-				color-mix(
-					in oklch,
-					var(--state) calc(var(--glow-pct) * 0.55),
-					transparent
-				);
 	}
 	button.key:focus-visible {
-		outline: 2px solid var(--ring);
-		outline-offset: 3px;
+		outline: 2px solid var(--panel-foreground);
+		outline-offset: 4px;
 	}
 
 	.key.live {
 		--state: var(--live);
-		--glow-pct: 80%;
+		color: white;
+		box-shadow:
+			inset 0 1px 0 color-mix(in oklab, var(--state), white 45%),
+			inset 0 -3px 0 color-mix(in oklab, var(--state), black 22%),
+			0 0 0 2px oklch(0.17 0.006 250),
+			0 0 22px 2px color-mix(in oklab, var(--state), transparent 35%);
 	}
 	.key.preview {
 		--state: var(--preview);
-		--glow-pct: 100%;
-	}
-	.key.idle {
-		--state: var(--idle);
-		--glow-pct: 80%;
 	}
 
 	.key-num {
-		font-family: var(--font-mono);
-		font-size: 46cqh; /* scales with the key height (container-driven) */
-		font-weight: 500;
+		font-size: 1.625rem;
+		font-weight: 650;
 		line-height: 1;
-		letter-spacing: -0.02em;
-		/* embossed cutout: dark glyph with a faint light underside */
-		text-shadow: 0 1px 0 color-mix(in oklch, var(--state), white 40%);
+		font-variant-numeric: tabular-nums;
 	}
 </style>

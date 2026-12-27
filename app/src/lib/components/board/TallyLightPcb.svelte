@@ -9,13 +9,13 @@
 </script>
 
 <script lang="ts">
-	// VARIANT C — simplified ESP32-C3 SuperMini tally light, dialled to the real
+	// A simplified ESP32-C3 SuperMini tally light, dialled to the real
 	// board photos: portrait 138×163, true-black soldermask, large silver USB-C
 	// protruding from the top centre, 5 gold castellated pads per edge, the QFN
 	// SoC rotated 45° (diamond), and the onboard WS2812 at its true lower-left
-	// spot. The LED shows DEVICE-TRUE colours (magenta setup, steady blue offline,
-	// flashing blue fault) as the firmware drives it; a soft board-edge glow makes
-	// the state glanceable.
+	// spot. The LED shows DEVICE-TRUE colours (white setup, steady blue offline,
+	// flashing blue fault) as the firmware drives it; a solid outline in the same colour
+	// makes the state readable at a distance.
 	interface Props {
 		mac: string;
 		/** Short 2-octet form shown on the board silkscreen. */
@@ -80,7 +80,8 @@
 <style>
 	.pcb {
 		--led: oklch(0.7 0.02 286);
-		--bloom: 50%;
+		/* the state, readable from across a room: a solid edge in the LED's colour */
+		--outline: transparent;
 		position: relative;
 		width: 100%;
 		/* 138×185 = board (138×163) + the USB-C headroom that protrudes off the
@@ -112,15 +113,8 @@
 		box-shadow:
 			inset 1px 1px 0 oklch(0.44 0.004 260 / 0.55),
 			inset -1px -1px 0 oklch(0.08 0.002 260),
-			5px 6px 12px oklch(0.12 0.01 260 / 0.5),
-			-3px -3px 8px oklch(1 0 0 / 0.4),
-			/* soft state glow at the board edge — glanceable */ 0 0 14px 0
-				color-mix(
-					in oklch,
-					var(--led) calc(var(--bloom) * 0.5),
-					transparent
-				);
-		transition: box-shadow 0.25s ease;
+			0 0 0 3px var(--outline),
+			0 2px 5px oklch(0 0 0 / 0.3);
 	}
 	button.pcb {
 		cursor: pointer;
@@ -163,9 +157,7 @@
 		box-shadow:
 			inset 0 1px 0 oklch(1 0 0 / 0.65),
 			inset 0 -2px 3px oklch(0 0 0 / 0.3),
-			0 1px 2px oklch(0 0 0 / 0.4),
-			0 0 0 1.5px color-mix(in oklch, var(--signal), transparent 20%),
-			0 0 11px 1px color-mix(in oklch, var(--signal), transparent 45%);
+			0 0 0 2px var(--signal);
 	}
 	/* a short accent bar at the cable mouth, just below the shell */
 	.pcb.wired .usb::after {
@@ -178,7 +170,6 @@
 		height: 3px;
 		border-radius: 2px;
 		background: var(--signal);
-		box-shadow: 0 0 6px 1px color-mix(in oklch, var(--signal), transparent 35%);
 	}
 
 	/* 5 gold castellated pads down each edge — run edge-to-edge, flanking the USB */
@@ -290,7 +281,7 @@
 	}
 
 	/* onboard WS2812 — small SMD dot at the SoC's top-right corner (simulation
-	   detail, not the primary read; the board-edge glow carries the state) */
+	   detail, not the primary read; the outline carries the state) */
 	.led {
 		position: absolute;
 		top: 40%;
@@ -304,14 +295,6 @@
 			var(--led) 62%,
 			color-mix(in oklch, var(--led), black 20%) 100%
 		);
-		box-shadow:
-			0 0 6px 0 color-mix(in oklch, var(--led) var(--bloom), transparent),
-			0 0 13px 1px
-				color-mix(
-					in oklch,
-					var(--led) calc(var(--bloom) * 0.6),
-					transparent
-				);
 	}
 
 	.mac {
@@ -321,36 +304,49 @@
 		right: 0;
 		text-align: center;
 		font-family: var(--font-mono);
-		font-size: 0.62rem;
+		font-size: 0.75rem;
 		font-weight: 500;
-		letter-spacing: 0.05em;
-		color: oklch(0.9 0.01 260 / 0.8);
+		line-height: 1;
+		color: oklch(0.95 0.005 260);
 	}
 
 	/* device-true LED colours (docs/architecture.md) */
 	.pcb.live {
 		--led: oklch(61.8% 0.246 23.6);
-		--bloom: 95%;
+		--outline: var(--led);
 	}
 	.pcb.preview {
 		--led: oklch(77.2% 0.246 144.5);
-		--bloom: 95%;
+		--outline: var(--led);
 	}
 	.pcb.idle {
 		--led: oklch(0.5 0 0);
-		--bloom: 25%;
 	}
 	.pcb.setup {
-		--led: oklch(0.7 0.32 328);
-		--bloom: 90%;
+		--led: oklch(0.97 0 0);
 	}
 	.pcb.offline {
 		--led: oklch(0.5 0.29 264);
-		--bloom: 85%;
+		--outline: var(--led);
 	}
 	.pcb.fault {
 		--led: oklch(0.5 0.29 264);
-		--bloom: 95%;
+		--outline: var(--led);
+	}
+	.pcb.live .board {
+		box-shadow:
+			inset 1px 1px 0 oklch(0.44 0.004 260 / 0.55),
+			0 0 0 3px var(--outline),
+			0 0 16px 3px color-mix(in oklab, var(--led), transparent 45%);
+	}
+	.pcb.fault .board {
+		animation: edge-flash 0.9s steps(1, end) infinite;
+	}
+	@keyframes edge-flash {
+		50%,
+		100% {
+			--outline: transparent;
+		}
 	}
 	.pcb.fault .led {
 		animation: led-flash 0.9s steps(1, end) infinite;

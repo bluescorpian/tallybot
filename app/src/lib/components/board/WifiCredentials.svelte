@@ -37,7 +37,7 @@
 	const problem = $derived(credentialsProblem(ssid, password));
 </script>
 
-<label class="text-muted-foreground block text-[0.7rem]" for="{id}-ssid">Network (SSID)</label>
+<label class="text-muted-foreground block text-xs" for="{id}-ssid">Network (SSID)</label>
 <input
 	id="{id}-ssid"
 	class="cfg-input mt-1 font-mono"
@@ -47,7 +47,7 @@
 	placeholder="Network name"
 	bind:value={ssid}
 />
-<label class="text-muted-foreground mt-2.5 block text-[0.7rem]" for="{id}-pass">Password</label>
+<label class="text-muted-foreground mt-2.5 block text-xs" for="{id}-pass">Password</label>
 <div class="relative mt-1">
 	<input
 		id="{id}-pass"
@@ -67,7 +67,7 @@
 	</button>
 </div>
 {#if problem}
-	<p class="text-destructive mt-1.5 text-[0.7rem] leading-snug" role="alert">{problem}</p>
+	<p class="text-destructive mt-1.5 text-xs leading-snug" role="alert">{problem}</p>
 {/if}
 
 <style>
@@ -76,7 +76,7 @@
 		width: 100%;
 		height: 1.95rem;
 		padding: 0 0.5rem;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		border: 1px solid var(--border);
 		border-radius: 0.5rem;
 		background: var(--background);

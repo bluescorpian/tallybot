@@ -19,7 +19,7 @@
 <div class="bg-muted/70 flex items-center gap-1.5 px-2 pt-2 pb-2.5">
 	<button
 		type="button"
-		class="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring inline-flex size-7 cursor-pointer items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2"
+		class="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring inline-flex size-7 cursor-pointer items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2"
 		aria-label="Back"
 		onclick={() => onback?.()}
 	>

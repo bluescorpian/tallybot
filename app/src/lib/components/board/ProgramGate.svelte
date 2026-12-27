@@ -1,82 +1,65 @@
 <script lang="ts" module>
 	// The program-output gate's visual modes:
-	//   rest  — connected, nothing live: grey node on the trace path
-	//   hot   — live signal passing through: cyan, glowing (--signal)
-	//   cut   — override active: shows the cut (ZapOff, muted red)
+	//   rest  — connected, nothing live: closed contact, grey
+	//   hot   — live signal passing through: closed contact, signal blue
+	//   cut   — override active: the contact is open, red
 	//   inert — source disconnected: dimmed (no signal to gate)
 	export type GateMode = "hot" | "rest" | "cut" | "inert";
 </script>
 
 <script lang="ts">
-	// Program-output gate (docs/design.md → "Program-output gate"): a single circular
-	// node every trace pinches through, between the inputs and the lights. It is
-	// coloured like the traces — grey at rest, cyan when live signal passes — so it
-	// reads as part of the wiring, not a separate control. On override it shows the
-	// cut; an override-source wire-in from the right exists in the board but the
-	// source element itself is hidden until one is configured (v1 shows none).
-	//
-	// Appearance is locked; size is container-driven (set the parent wrapper's
-	// width — the node fills it as a circle).
-	import Zap from "@lucide/svelte/icons/zap";
-	import ZapOff from "@lucide/svelte/icons/zap-off";
-
+	// Program-output gate (docs/design.md → "Program-output gate"): the one node every trace
+	// passes through between the inputs and the lights. Drawn as a schematic switch contact, so
+	// the shape itself says whether signal gets through: closed (a straight wire) or open.
+	// Size is container-driven: set the parent's width.
 	interface Props {
 		mode?: GateMode;
-		class?: string;
 		ariaLabel?: string;
 	}
-	let { mode = "rest", class: className = "", ariaLabel }: Props = $props();
+	let { mode = "rest", ariaLabel }: Props = $props();
 </script>
 
-<div
-	class="gate {mode} {className}"
+<svg
+	class="gate {mode}"
+	viewBox="0 0 36 36"
 	role={ariaLabel ? "img" : undefined}
 	aria-label={ariaLabel}
 >
-	{#if mode === "cut"}<ZapOff class="gi" />{:else}<Zap class="gi" />{/if}
-</div>
+	<circle class="body" cx="18" cy="18" r="16.5" />
+	<path class="wire" d="M18 0V11M18 25V36" />
+	<path class="wire" d={mode === "cut" ? "M18 25L27 13" : "M18 25V11"} />
+	<circle class="terminal" cx="18" cy="11" r="2.75" />
+	<circle class="terminal" cx="18" cy="25" r="2.75" />
+</svg>
 
 <style>
 	.gate {
-		/* rest grey — keep in sync with Trace.svelte's resting stroke */
-		--trace-rest: oklch(0.82 0.004 286);
+		--ink: oklch(0.62 0.006 250);
+		display: block;
 		width: 100%;
-		aspect-ratio: 1;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		border-radius: 50%;
-		background: var(--board);
-		border: 2px solid var(--trace-rest);
-		color: var(--trace-rest);
-		box-shadow:
-			inset 0 0 0 3px var(--board),
-			inset 0 1px 2px oklch(0.5 0.01 286 / 0.15);
-		transition:
-			color 0.2s ease,
-			border-color 0.2s ease,
-			box-shadow 0.2s ease;
 	}
-	.gate :global(.gi) {
-		width: 46%;
-		height: 46%;
+	.body {
+		fill: var(--background);
+		stroke: var(--ink);
+		stroke-width: 2;
 	}
-	.gate.hot {
-		border-color: var(--signal);
-		color: var(--signal);
-		box-shadow:
-			inset 0 0 0 3px var(--board),
-			0 0 11px 1px color-mix(in oklch, var(--signal), transparent 45%);
+	.wire {
+		fill: none;
+		stroke: var(--ink);
+		stroke-width: 3;
 	}
-	.gate.cut {
-		border-color: color-mix(
-			in oklch,
-			var(--destructive),
-			oklch(0.6 0.01 286) 30%
-		);
-		color: color-mix(in oklch, var(--destructive), oklch(0.6 0.01 286) 25%);
+	.terminal {
+		fill: var(--background);
+		stroke: var(--ink);
+		stroke-width: 2;
 	}
-	.gate.inert {
-		opacity: 0.55;
+	.hot {
+		--ink: var(--signal);
+	}
+	.cut {
+		--ink: var(--destructive);
+	}
+	.inert {
+		--ink: oklch(0.78 0.004 250);
 	}
 </style>

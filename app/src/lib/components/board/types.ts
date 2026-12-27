@@ -16,7 +16,7 @@ export interface BoardInput {
 	id: string;
 	/** Number shown on the key face. */
 	n: number | string;
-	/** Source-provided label — used for a11y and the picker, not drawn on the key. */
+	/** Source-provided label, printed under the key and listed in the picker. */
 	label: string;
 	/** Resolved key state (live / preview / idle). */
 	state: InputState;

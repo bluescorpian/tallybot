@@ -24,7 +24,7 @@
 	// A flat, rounded amber bar that animates smoothly between 10 levels, flanked by
 	// a − and a + button, with the exact level read out in the middle of the bar.
 	// 0 = off (the LED goes dark). It's a *flat* control (the picker is a flat shadcn
-	// surface, not the neumorphic board) but uses the warm --brightness amber so the
+	// surface, not a moulded board part) but uses the warm --brightness amber so the
 	// "light level" reads as its own axis, distinct from the tally/signal colours.
 	//
 	// The public API speaks the protocol byte (0–255, as Device.brightness) so it
@@ -119,10 +119,9 @@
 		width: 1.75rem;
 		height: 1.75rem;
 		border: 1px solid var(--border);
-		border-radius: 0.5rem;
+		border-radius: 6px;
 		background: var(--background);
 		color: var(--foreground);
-		box-shadow: 0 1px 2px 0 oklch(0 0 0 / 0.05);
 		cursor: pointer;
 		transition:
 			background-color 0.12s ease,
@@ -146,7 +145,7 @@
 		position: relative;
 		flex: 1;
 		height: 1.75rem;
-		border-radius: 9999px;
+		border-radius: 6px;
 		background: var(--muted);
 		box-shadow: inset 0 1px 2px 0 oklch(0 0 0 / 0.08);
 		overflow: hidden;
@@ -159,7 +158,6 @@
 	.fill {
 		position: absolute;
 		inset: 0 auto 0 0;
-		border-radius: 9999px;
 		background: var(--brightness);
 		/* the "smoothly animates between levels" part */
 		transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1);
@@ -170,7 +168,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 		/* dark text reads over both the amber fill and the empty track; a faint

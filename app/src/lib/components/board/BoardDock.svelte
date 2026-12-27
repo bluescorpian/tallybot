@@ -1,6 +1,6 @@
 <script lang="ts">
-	// Dock (docs/design.md → "Layout", the Dock): the recessed tray of unassigned lights along the
-	// bottom of the board. Unassigned devices show the setup colour and sit here
+	// Dock (docs/design.md → "Layout", the Dock): the tray of unassigned lights along the
+	// bottom of the board. Unassigned devices sit here
 	// until wired into a column; clicking one opens the same picker as a seated
 	// light. Presentational — Board owns the data and the flash blink, and places
 	// this tray (the tray just fills its positioned wrapper).
@@ -24,8 +24,8 @@
 
 <div class="dock">
 	<div class="dock-head">
-		Unassigned
-		<span class="count">{lights.length}</span>
+		<span class="title">Unassigned</span>
+		<span class="count">{lights.length} {lights.length === 1 ? "light" : "lights"}</span>
 	</div>
 	<div class="dock-row">
 		{#each lights as light (light.mac)}
@@ -37,54 +37,41 @@
 </div>
 
 <style>
-	/* recessed tray pressed into the board; surfaces track the board's warm hue */
+	/* the same tray as an input's column, laid on its side */
 	.dock {
+		display: flex;
 		width: 100%;
 		height: 100%;
 		box-sizing: border-box;
-		border-radius: 16px;
-		padding: 16px 22px 18px;
-		background: color-mix(in oklch, var(--board), black 5.5%);
-		box-shadow:
-			inset 2px 3px 6px oklch(0.5 0.01 286 / 0.22),
-			inset -2px -2px 5px oklch(1 0 0 / 0.85),
-			0 1px 0 oklch(1 0 0 / 0.6);
+		border-radius: 8px;
+		background: var(--tray);
+		box-shadow: var(--tray-edge);
 	}
 	.dock-head {
 		display: flex;
-		align-items: center;
-		gap: 8px;
-		height: 26px;
-		font-size: 0.7rem;
-		font-weight: 500;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--muted-foreground);
-	}
-	.dock-head .count {
-		display: inline-flex;
-		align-items: center;
+		flex-direction: column;
 		justify-content: center;
-		min-width: 18px;
-		height: 18px;
-		padding: 0 5px;
-		border-radius: 9999px;
-		background: color-mix(in oklch, var(--board), black 16%);
-		color: var(--muted-foreground);
-		font-family: var(--font-mono);
-		font-size: 0.66rem;
+		flex: none;
+		width: 104px;
+		padding-left: 16px;
 	}
+	.title {
+		font-size: 0.875rem;
+		font-weight: 600;
+	}
+	.count {
+		font-size: 0.8125rem;
+		color: var(--muted-foreground);
+	}
+	/* With no source every light lands here, so the row can outrun the tray: it scrolls. */
 	.dock-row {
 		display: flex;
-		align-items: flex-start;
-		gap: 18px;
-		/* header → lights breathing room; the PCB reserves its own USB headroom */
-		margin-top: 8px;
-		/* With no source every light lands here, so the row can outrun the tray —
-		   scroll horizontally rather than clip. Padding keeps focus rings off the
-		   edge. (Multi-row staging stays a future refinement.) */
+		align-items: center;
+		gap: 14px;
+		flex: 1;
+		min-width: 0;
 		overflow-x: auto;
-		padding: 2px 2px 4px;
+		padding: 0 14px 0 8px;
 	}
 	.dock-slot {
 		flex: none;

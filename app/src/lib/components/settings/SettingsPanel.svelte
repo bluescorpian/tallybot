@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Settings content (docs/design.md → "Settings"). Standard shadcn (Luma) surface —
-	// flat, not neumorphic; the bespoke/neumorphic language is the canvas only.
+	// flat; the moulded look belongs to the board only.
 	// Single scrolling pane, four groups: Source / ESP-NOW / General / About, over a
 	// shared dirty-gated SAVE footer.
 	//
@@ -29,6 +29,7 @@
 	import Scale from "@lucide/svelte/icons/scale";
 	import ExternalLink from "@lucide/svelte/icons/external-link";
 	import Info from "@lucide/svelte/icons/info";
+	import Heart from "@lucide/svelte/icons/heart";
 	import CircleCheck from "@lucide/svelte/icons/circle-check";
 	import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 
@@ -290,7 +291,7 @@
 					<h2>Source</h2>
 				</div>
 
-				<div class="card">
+				<div>
 					<!-- ATEM IP + Scan -->
 					<div class="field">
 						<div class="label-col">
@@ -453,7 +454,7 @@
 					<h2>General</h2>
 				</div>
 
-				<div class="card">
+				<div>
 					<div class="row">
 						<div class="label-col">
 							<span class="lbl">Launch on system startup</span>
@@ -506,7 +507,7 @@
 					<h2>About</h2>
 				</div>
 
-				<div class="card">
+				<div>
 					<div class="row">
 						<span class="lbl">Version</span>
 						<!-- the device protocol is support detail, not something a user acts on,
@@ -608,6 +609,11 @@
 							class="ml-auto size-3.5 text-muted-foreground"
 						/>
 					</a>
+					<a class="link-row" href="https://hrry.sh" target="_blank" rel="noreferrer">
+						<Heart class="size-4 text-muted-foreground" />
+						<span>Made by Harry</span>
+						<ExternalLink class="ml-auto size-3.5 text-muted-foreground" />
+					</a>
 				</div>
 			</section>
 		</div>
@@ -633,14 +639,13 @@
 </div>
 
 <style>
-	/* The panel fills its host (drawer or standalone shell): scrolling cards over a
-	   pinned footer. Off-white surface, white cards. */
+	/* The panel fills its host: one scrolling sheet of rows, grouped by heading and hairline,
+	   over a pinned footer. */
 	.panel {
 		display: flex;
 		flex-direction: column;
 		height: 100%;
 		min-height: 0;
-		background: var(--muted);
 		color: var(--foreground);
 	}
 
@@ -652,38 +657,26 @@
 	.pane {
 		max-width: 560px;
 		margin: 0 auto;
-		padding: 28px 20px 40px;
+		padding: 16px 24px 32px;
 		display: flex;
 		flex-direction: column;
-		gap: 30px;
+		gap: 32px;
 	}
 
 	/* The group vocabulary (section heading, card, rows, field, hints, inline messages) is shared
 	   with the groups that live in their own component (EspNowGroup), hence global under .panel. */
 	.panel :global {
 		/* section heading */
-		.sec-head {
-			margin: 0 2px 10px;
-		}
 		.sec-head h2 {
-			font-size: 0.82rem;
-			font-weight: 600;
-			text-transform: uppercase;
-			letter-spacing: 0.06em;
-			color: var(--muted-foreground);
+			padding-bottom: 8px;
+			border-bottom: 1px solid color-mix(in oklab, var(--foreground), transparent 45%);
+			font-size: 0.875rem;
+			font-weight: 650;
 		}
 
-		/* grouped card of rows */
-		.card {
-			border: 1px solid var(--border);
-			border-radius: var(--radius-xl);
-			background: var(--background);
-			overflow: hidden;
-			box-shadow: 0 1px 2px oklch(0 0 0 / 0.04);
-		}
 		.row,
 		.field {
-			padding: 14px 16px;
+			padding: 14px 0;
 		}
 		.row + .row,
 		.row-msg + .row,
@@ -713,7 +706,7 @@
 			line-height: 1.3;
 		}
 		.hint {
-			font-size: 0.78rem;
+			font-size: 0.8125rem;
 			line-height: 1.45;
 			color: var(--muted-foreground);
 			max-width: 42ch;
@@ -724,9 +717,9 @@
 			display: flex;
 			align-items: center;
 			gap: 7px;
-			padding: 0 16px 12px;
+			padding: 0 0 12px;
 			margin-top: -4px;
-			font-size: 0.78rem;
+			font-size: 0.8125rem;
 		}
 		.row-msg.error {
 			color: var(--destructive);
@@ -752,17 +745,17 @@
 			align-items: center;
 			gap: 7px;
 			margin-top: 11px;
-			font-size: 0.78rem;
+			font-size: 0.8125rem;
 			color: var(--muted-foreground);
 		}
 		.field-msg em {
 			font-style: normal;
 			font-family: var(--font-mono);
-			font-size: 0.72rem;
+			font-size: 0.75rem;
 		}
 		.field-msg code {
 			font-family: var(--font-mono);
-			font-size: 0.72rem;
+			font-size: 0.75rem;
 			color: var(--foreground);
 		}
 		.field-msg.error {
@@ -818,21 +811,21 @@
 	}
 	.hit-ip {
 		font-family: var(--font-mono);
-		font-size: 0.78rem;
+		font-size: 0.8125rem;
 		letter-spacing: -0.01em;
 	}
 	.hit-sep {
 		color: var(--muted-foreground);
 	}
 	.hit-product {
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		color: var(--muted-foreground);
 	}
 
 	/* About — mono values */
 	.mono-val {
 		font-family: var(--font-mono);
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		color: var(--foreground);
 		white-space: nowrap;
 	}
@@ -844,12 +837,11 @@
 	.note {
 		display: flex;
 		gap: 9px;
-		padding: 12px 16px;
+		padding: 12px 0;
 		border-top: 1px solid var(--border);
-		background: var(--muted);
 	}
 	.note p {
-		font-size: 0.78rem;
+		font-size: 0.8125rem;
 		line-height: 1.5;
 		color: var(--muted-foreground);
 	}
@@ -863,15 +855,16 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		padding: 12px 16px;
+		padding: 12px 0;
 		border-top: 1px solid var(--border);
-		font-size: 0.85rem;
+		font-size: 0.875rem;
 		color: var(--foreground);
 		text-decoration: none;
 		transition: background 0.12s ease;
 	}
-	.link-row:hover {
-		background: var(--muted);
+	.link-row:hover span {
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 
 	/* shared commit footer */
@@ -880,17 +873,15 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 16px;
-		padding: 12px 20px;
+		padding: 12px 24px;
 		border-top: 1px solid var(--border);
-		background: color-mix(in oklch, var(--background), transparent 4%);
-		backdrop-filter: blur(6px);
 		flex-shrink: 0;
 	}
 	.footer-status {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		color: var(--muted-foreground);
 	}
 	.footer.dirty .footer-status {

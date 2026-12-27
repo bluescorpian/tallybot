@@ -77,7 +77,7 @@
 <!-- Header: back to Configure -->
 <PopoverPageHeader title="Wi-Fi" {onback}>
 	{#snippet subtitle()}
-		<span class="text-muted-foreground text-[0.68rem] leading-tight">Joins when unplugged</span>
+		<span class="text-muted-foreground text-xs leading-tight">Joins when unplugged</span>
 	{/snippet}
 </PopoverPageHeader>
 
@@ -85,19 +85,19 @@
 
 <div class="px-3 py-3">
 	{#if !editing}
-		<div class="flex items-start gap-2 text-[0.82rem]">
+		<div class="flex items-start gap-2 text-[0.8125rem]">
 			<Check class="mt-0.5 size-4 shrink-0 text-[var(--preview)]" />
 			<div class="min-w-0 flex-1">
 				<p class="font-medium">Saved</p>
-				<p class="text-muted-foreground mt-0.5 truncate text-[0.72rem]">
+				<p class="text-muted-foreground mt-0.5 truncate text-xs">
 					Joins “{newSsid}” when unplugged.
 				</p>
-				<p class="text-muted-foreground mt-0.5 text-[0.72rem]">Safe to unplug.</p>
+				<p class="text-muted-foreground mt-0.5 text-xs">Safe to unplug.</p>
 			</div>
 		</div>
 		{#if joinStatus === "connected" || joinStatus === "joining" || joinStatus === "failed"}
 			<div class="bg-border my-2.5 h-px"></div>
-			<div class="flex items-start gap-2 text-[0.72rem]" role="status">
+			<div class="flex items-start gap-2 text-xs" role="status">
 				<span
 					class="mt-1 size-2 shrink-0 rounded-full"
 					class:dot-ok={joinStatus === "connected" && !strength.weak}
@@ -132,7 +132,7 @@
 		</button>
 	{:else}
 		<WifiCredentials id="wifi-{mac}" bind:ssid={ssidInput} bind:password />
-		<p class="text-muted-foreground mt-2 text-[0.68rem] leading-snug">
+		<p class="text-muted-foreground mt-2 text-xs leading-snug">
 			Stored on the device — it joins this network when unplugged. No need to be in range now.
 		</p>
 		<button type="button" class="btn-primary mt-3 w-full" disabled={!newSsid || !fits} onclick={save}>
@@ -167,7 +167,7 @@
 		justify-content: center;
 		height: 1.95rem;
 		padding: 0 0.75rem;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		font-weight: 500;
 		border-radius: 0.5rem;
 		background: var(--primary);
@@ -188,7 +188,7 @@
 		justify-content: center;
 		height: 1.8rem;
 		padding: 0 0.6rem;
-		font-size: 0.78rem;
+		font-size: 0.8125rem;
 		font-weight: 500;
 		border-radius: 0.5rem;
 		border: 1px solid var(--border);

@@ -24,7 +24,6 @@
 <script lang="ts">
 	// Custom frameless titlebar (docs/design.md → "App chrome"). The native OS titlebar
 	// is off (`decorations: false` in tauri.conf.json); this bar replaces it.
-	// Flat UI language (zinc / Inter), not the neumorphic board surface.
 	//
 	// Left: the TallyBot wordmark. Right: the app-update pill (only when there's an update),
 	// settings gear, then the window controls (minimize / maximize-restore / close). The bar
@@ -159,6 +158,7 @@
 		>
 			<SettingsIcon class="size-[16px]" />
 		</button>
+		<div class="window">
 		<button
 			class="tb-btn"
 			onclick={minimize}
@@ -187,26 +187,33 @@
 		>
 			<XIcon class="size-[16px]" />
 		</button>
+		</div>
 	</div>
 </div>
 
 <style>
 	.titlebar {
 		/* Always on top: the settings sheet (z-50) and everything else stay behind it,
-		   so the window controls are never covered. No bottom border and no cream band:
-		   the large wordmark + the top-anchored controls float over the board so the bar
-		   doesn't read as a chunky header (docs/design.md "deliberately thin chrome"). */
+		   so the window controls are never covered. */
 		position: relative;
 		z-index: 60;
 		display: flex;
-		/* anchor both clusters to the true top edge so the controls sit in the window
-		   corner, not vertically centred in a tall band */
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
 		flex-shrink: 0;
-		height: var(--titlebar-h, 36px);
-		padding: 4px 6px 0 14px;
-		background: transparent;
+		height: var(--titlebar-h);
+		padding: 0 6px 0 20px;
+		background: var(--chrome);
+		border-bottom: 1px solid oklch(0.84 0.005 250);
+		box-sizing: border-box;
+	}
+	/* the app's own buttons, apart from the window's */
+	.window {
+		display: flex;
+		gap: 2px;
+		margin-left: 8px;
+		padding-left: 8px;
+		border-left: 1px solid oklch(0.82 0.005 250);
 	}
 
 	.controls {
@@ -215,7 +222,7 @@
 		gap: 2px;
 	}
 
-	/* shared button recipe (mirrors the old corner gear) */
+	/* shared button recipe */
 	.tb-btn {
 		display: flex;
 		align-items: center;
@@ -235,7 +242,6 @@
 	.tb-btn:hover {
 		color: var(--foreground);
 		background: color-mix(in oklch, var(--foreground), transparent 94%);
-		border-color: var(--border);
 	}
 	.tb-btn:focus-visible {
 		outline: 2px solid var(--primary);
@@ -251,7 +257,7 @@
 		height: 26px;
 		margin-right: 6px;
 		padding: 0 10px 0 8px;
-		border-radius: 999px;
+		border-radius: 6px;
 		border: 1px solid color-mix(in oklch, var(--primary), transparent 70%);
 		background: color-mix(in oklab, var(--primary), var(--background) 92%);
 		color: var(--primary);

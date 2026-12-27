@@ -128,7 +128,7 @@
 		<h2>ESP-NOW</h2>
 	</div>
 
-	<div class="card">
+	<div>
 		<!-- Channel + Scan -->
 		<div class="field">
 			<div class="label-col">
@@ -334,7 +334,7 @@
 <style>
 	.mono {
 		font-family: var(--font-mono);
-		font-size: 0.72rem;
+		font-size: 0.75rem;
 	}
 	.power-idle {
 		display: flex;
@@ -357,7 +357,7 @@
 		border: 1px solid var(--border);
 		border-radius: var(--radius-md);
 		background: var(--muted);
-		font-size: 0.78rem;
+		font-size: 0.8125rem;
 		line-height: 1.45;
 	}
 	.callout :global(svg) {
@@ -416,7 +416,7 @@
 	}
 	.num {
 		font-family: var(--font-mono);
-		font-size: 0.66rem;
+		font-size: 0.75rem;
 		text-align: center;
 		color: var(--muted-foreground);
 	}
@@ -435,7 +435,7 @@
 		justify-content: space-between;
 		gap: 10px;
 		margin-top: 10px;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 	}
 	.suggest strong {
 		font-weight: 600;

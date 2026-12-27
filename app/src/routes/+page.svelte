@@ -26,7 +26,6 @@
 	import SettingsSheet from "$lib/components/settings/SettingsSheet.svelte";
 	import type { EspNowHost } from "$lib/components/settings/EspNowGroup.svelte";
 	import TitleBar from "$lib/components/chrome/TitleBar.svelte";
-	import Credit from "$lib/components/chrome/Credit.svelte";
 	import FlasherDialog from "$lib/components/flasher/FlasherDialog.svelte";
 	import UpdateDialog from "$lib/components/updates/UpdateDialog.svelte";
 	import type { UpdatePill } from "$lib/components/chrome/TitleBar.svelte";
@@ -120,8 +119,8 @@
 	}
 
 	// ── Notices — compact cards floating in the board's bottom-right corner ─────
-	// The board is left-aligned, so that corner is empty dot-grid at any width; a card there
-	// keeps its action and × next to the text and never pushes the board down.
+	// That corner is the far end of the unassigned tray, which fills from the left, so a card there
+	// rarely covers a light, and it never pushes the board down.
 	// The engine being down is an error that stays until it's back (not dismissible:
 	// it's the reason the board is dark). USB port errors (from the shell) and the engine's
 	// faults are dismissible and return only if their message changes; a sidecar notice (firmware-outdated,
@@ -434,8 +433,6 @@
 		</div>
 	{/if}
 
-	<Credit />
-
 	{#if restarting}
 		<!-- Installing an update: the app (and engine) restart. Over everything but the titlebar,
 		     so it's unmistakable why the board went quiet. -->
@@ -448,50 +445,44 @@
 </div>
 
 <style>
-	/* Full-height column: titlebar (fixed) above a board that fills the rest. The
-	   credit is absolutely positioned over the board's bottom margin (see Credit). */
+	/* Full-height column: titlebar (fixed) above a board that fills the rest. */
 	.page {
 		height: 100%;
 		display: flex;
 		flex-direction: column;
 		position: relative;
-		/* warm taupe desk; the titlebar paints its own cream over the top band */
-		background: var(--workspace);
+		background: var(--board);
 	}
 
-	/* Canvas behaviour (docs/design.md): no zoom; scroll when content exceeds the window.
-	   The board surface fills the window with a small uniform margin all round; the
-	   schematic content stays left-aligned and extra width becomes dot-grid margin. */
+	/* Canvas behaviour (docs/design.md): the board scrolls itself when a rig outgrows it. */
 	.stage {
 		flex: 1 1 auto;
 		min-height: 0;
-		overflow: auto;
 		display: flex;
-		padding: 10px;
 	}
 
-	/* Notices — a stack of compact cards over the board's empty bottom-right corner (sidecar
+	/* Notices — a stack of compact cards over the board's bottom-right corner (sidecar
 	   notices, USB port errors, an unflashed board, an unreachable ATEM, engine down). Flat
 	   popover surface, like the light picker; the level shows in the icon, and an error also
-	   tints the card. Above the board and credit, below the settings sheet (z-50). */
+	   tints the card. Above the board, below the settings sheet (z-50). */
 	.notices {
 		position: absolute;
-		right: 32px;
-		bottom: 32px;
+		right: 28px;
+		bottom: 28px;
 		z-index: 20;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		width: min(320px, calc(100% - 64px));
+		width: min(320px, calc(100% - 56px));
 	}
 	.notice {
 		display: flex;
 		align-items: flex-start;
 		gap: 10px;
 		padding: 12px 10px 12px 12px;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		line-height: 1.4;
-		border-radius: 14px;
+		border-radius: 8px;
 		background: var(--popover);
 		color: var(--popover-foreground);
 		box-shadow:
@@ -510,7 +501,7 @@
 		color: var(--foreground);
 	}
 	.notice.error {
-		background: color-mix(in oklch, var(--destructive), var(--popover) 94%);
+		background: color-mix(in oklab, var(--destructive), var(--popover) 94%);
 	}
 	.notice.error :global(.icon),
 	.notice.error p {
@@ -526,7 +517,7 @@
 	.action {
 		margin-top: 8px;
 		padding: 3px 10px;
-		font-size: 0.78rem;
+		font-size: 0.8125rem;
 		font-weight: 500;
 		color: var(--foreground);
 		background: var(--background);
@@ -558,15 +549,14 @@
 		gap: 6px;
 		color: var(--foreground);
 		background: color-mix(in oklch, var(--board), transparent 12%);
-		backdrop-filter: blur(4px);
 	}
 	.restarting-title {
 		margin-top: 8px;
-		font-size: 0.95rem;
+		font-size: 1rem;
 		font-weight: 600;
 	}
 	.restarting-sub {
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		color: var(--muted-foreground);
 	}
 	.close:hover {

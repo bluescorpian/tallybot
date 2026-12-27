@@ -12,7 +12,6 @@
 	//    can't silently discard your edits; Cancel ("discard & close") is the explicit
 	//    way out, and Save commits. This is why we guard onInteractOutside/onEscapeKeydown
 	//    on `dirty` rather than just letting the Sheet close freely.
-	import SettingsIcon from "@lucide/svelte/icons/settings";
 	import * as Sheet from "$lib/components/ui/sheet";
 	import SettingsPanel from "./SettingsPanel.svelte";
 
@@ -65,9 +64,8 @@
 		}}
 		class="w-full gap-0 p-0 sm:max-w-[400px]"
 	>
-		<Sheet.Header class="flex-row items-center gap-2.5 border-b px-5 py-3.5">
-			<SettingsIcon class="size-[18px] text-muted-foreground" />
-			<Sheet.Title class="text-[0.95rem] font-semibold tracking-tight"
+		<Sheet.Header class="px-6 pt-5 pb-1">
+			<Sheet.Title class="text-xl font-semibold tracking-tight"
 				>Settings</Sheet.Title
 			>
 		</Sheet.Header>

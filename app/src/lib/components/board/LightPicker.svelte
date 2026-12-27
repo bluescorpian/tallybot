@@ -16,7 +16,7 @@
 	// inputs (by their labels) with the current one marked, and offers the two
 	// other actions that have to live somewhere off the bare light: flash-to-
 	// identify and unassign. It is deliberately a *flat shadcn* surface, not a
-	// bespoke neumorphic board element — standard UI sits on top of the canvas.
+	// moulded board element — standard UI sits on top of the canvas.
 	//
 	// The light itself (TallyLightPcb, a locked primitive) is the trigger/anchor:
 	// we render it inside the trigger button via bits-ui's `child` snippet so the
@@ -89,7 +89,7 @@
 
 	// Width per page: compact menu, a slightly roomier mode list, and the Wi-Fi form.
 	const contentClass = $derived(
-		`${view === "wifi" ? "w-[15rem]" : view === "config" ? "w-[14rem]" : "w-[12.8rem]"} gap-0 overflow-hidden p-0`,
+		`${view === "wifi" ? "w-[17rem]" : view === "config" ? "w-[17rem]" : "w-[15rem]"} gap-0 overflow-hidden p-0`,
 	);
 
 	const dotColor: Record<PickerInput["state"], string> = {
@@ -152,7 +152,8 @@
 		{/snippet}
 	</PopoverTrigger>
 
-	<PopoverContent align="center" sideOffset={10} class={contentClass}>
+	<!-- beside the light, so its key, its column and the traces stay in view -->
+	<PopoverContent side="right" align="center" sideOffset={12} collisionPadding={{ top: 48, right: 8, bottom: 8, left: 8 }} class={contentClass}>
 		{#if view === "config"}
 			<DeviceConfig {light} {actions} onwifi={() => (view = "wifi")} onback={() => (view = "menu")} />
 		{:else if view === "wifi"}
@@ -169,7 +170,7 @@
 			<!-- Header: which light, plus flash-to-identify -->
 		<div class="bg-muted/70 flex items-center justify-between gap-2 px-3 pt-3 pb-2.5">
 			<div class="flex flex-col">
-				<span class="text-muted-foreground flex items-center gap-1.5 text-[0.68rem] leading-tight">
+				<span class="text-muted-foreground flex items-center gap-1.5 text-xs leading-tight">
 					Tally light
 					{#if wired}
 						<span class="text-signal inline-flex" title="Connected over USB" aria-label="Connected over USB">
@@ -178,13 +179,13 @@
 					{/if}
 				</span>
 				<span class="flex items-center gap-1.5">
-					<span class="font-mono text-sm font-medium tracking-wide select-text">{light.label}</span>
+					<span class="font-mono text-sm font-medium select-text">{light.label}</span>
 					{#if light.bridge}
 						<!-- Bridge marker: this device relays tally to ESP-NOW lights. Flat
 						     cyan chip, matching the wired indicator's "activity, not state"
 						     language (blue/cyan = a live signal path, never a tally colour). -->
 						<span
-							class="text-signal border-signal/40 inline-flex items-center gap-0.5 rounded-full border px-1.5 py-px text-[0.55rem] font-medium tracking-wide uppercase"
+							class="text-signal border-signal/40 inline-flex items-center gap-0.5 rounded-sm border px-1.5 text-xs font-medium"
 							title="Relays tally to ESP-NOW lights"
 						>
 							<Network class="size-2.5" /> Bridge
@@ -200,7 +201,7 @@
 						type="button"
 						aria-label="Configure"
 						title="Configure"
-						class="text-foreground border-border bg-background hover:bg-accent focus-visible:ring-ring inline-flex size-[1.875rem] cursor-pointer items-center justify-center rounded-lg border shadow-sm transition-colors outline-none focus-visible:ring-2"
+						class="text-foreground border-border bg-background hover:bg-accent focus-visible:ring-ring inline-flex size-[1.875rem] cursor-pointer items-center justify-center rounded-md border transition-colors outline-none focus-visible:ring-2"
 						onclick={() => (view = "config")}
 					>
 						<Settings2 class="size-4" />
@@ -210,10 +211,10 @@
 					type="button"
 					aria-label="Flash to identify"
 					title="Flash to identify"
-					class="text-foreground border-border bg-background hover:bg-accent focus-visible:ring-ring inline-flex size-[1.875rem] cursor-pointer items-center justify-center rounded-lg border shadow-sm transition-colors outline-none focus-visible:ring-2"
+					class="text-foreground border-border bg-background hover:bg-accent focus-visible:ring-ring inline-flex h-[1.875rem] cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2.5 text-[0.8125rem] font-medium transition-colors outline-none focus-visible:ring-2"
 					onclick={() => actions.flash?.(light.mac)}
 				>
-					<Zap class="size-4" />
+					<Zap class="size-4" /> Flash
 				</button>
 			</div>
 		</div>
@@ -225,7 +226,7 @@
 				<SignalBars class="text-muted-foreground size-4 shrink-0" />
 				<span class="min-w-0 flex-1">
 					<span class="block text-sm leading-tight font-medium">Weak signal</span>
-					<span class="text-muted-foreground block text-[0.68rem] leading-tight"
+					<span class="text-muted-foreground block text-xs leading-tight"
 						>Colours may arrive late. Bring it closer to the bridge.</span
 					>
 				</span>
@@ -247,7 +248,7 @@
 					<span class="block text-sm leading-tight font-medium"
 						>Update firmware</span
 					>
-					<span class="text-muted-foreground block text-[0.68rem] leading-tight">
+					<span class="text-muted-foreground block text-xs leading-tight">
 						{#if !wired}
 							Plug into PC
 						{:else if light.firmwareVersion && light.firmwareAvailable}
@@ -274,7 +275,7 @@
 				<Radio class="text-muted-foreground size-4 shrink-0" />
 				<span class="min-w-0 flex-1">
 					<span class="block text-sm leading-tight font-medium">On channel {light.espnowChannel.stored}</span>
-					<span class="text-muted-foreground block text-[0.68rem] leading-tight"
+					<span class="text-muted-foreground block text-xs leading-tight"
 						>The rig is on {light.espnowChannel.rig}</span
 					>
 				</span>
@@ -286,7 +287,7 @@
 		<!-- Brightness: per-device LED level (0–10, 0 = off). Always shown — applies
 		     whether the light is assigned or sitting in the dock. -->
 		<div class="px-3 py-2.5">
-			<p class="text-muted-foreground pb-1.5 text-[0.68rem]">Brightness</p>
+			<p class="text-muted-foreground pb-1.5 text-xs">Brightness</p>
 			<BrightnessBar value={light.brightness} onchange={(v) => actions.setBrightness?.(light.mac, v)} />
 		</div>
 
@@ -323,19 +324,19 @@
 		     (no source connected) the list gives way to a note — flash still works. -->
 		{#if inputs.length === 0}
 			<div class="px-3 py-3">
-				<p class="text-muted-foreground text-[0.72rem] leading-snug">
+				<p class="text-muted-foreground text-xs leading-snug">
 					Connect a source to assign this light to an input.
 				</p>
 			</div>
 		{:else}
 			<div class="px-1.5 py-1.5">
-				<p class="text-muted-foreground px-1.5 pt-1 pb-1.5 text-[0.68rem]">Assign to input</p>
+				<p class="text-muted-foreground px-1.5 pt-1 pb-1.5 text-xs">Assign to input</p>
 					<div class="-mx-0.5 max-h-60 overflow-y-auto px-0.5">
 					{#each inputs as input (input.id)}
 						{@const current = input.id === currentInputId}
 						<button
 							type="button"
-							class="hover:bg-accent focus-visible:bg-accent flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm outline-none transition-colors"
+							class="hover:bg-accent focus-visible:bg-accent flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm outline-none transition-colors"
 							aria-current={current}
 							onclick={() => assign(input.id)}
 						>
@@ -358,7 +359,7 @@
 			<div class="bg-muted/70 p-1.5">
 				<button
 					type="button"
-					class="text-destructive/85 hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm outline-none transition-colors"
+					class="text-destructive/85 hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm outline-none transition-colors"
 					onclick={unassign}
 				>
 					<Unplug class="size-4 shrink-0" />

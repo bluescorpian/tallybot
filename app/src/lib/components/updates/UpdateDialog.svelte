@@ -17,7 +17,6 @@
 	import { downloadProgress, type Updater } from "$lib/updater/updater";
 	import { formatReleaseDate } from "$lib/format/time";
 	import { openUrl } from "@tauri-apps/plugin-opener";
-	import CircleArrowUp from "@lucide/svelte/icons/circle-arrow-up";
 	import CircleCheck from "@lucide/svelte/icons/circle-check";
 	import CircleX from "@lucide/svelte/icons/circle-x";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
@@ -57,20 +56,18 @@
 </script>
 
 <Dialog.Root bind:open onOpenChangeComplete={onclosed}>
-	<!-- light, unblurred backdrop, like the flasher drawer's: the tally monitor stays readable -->
 	<Dialog.Content
 		showCloseButton={false}
-		overlayClass="bg-black/10 supports-backdrop-filter:backdrop-blur-none"
-		class="gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-[420px]">
+		class="gap-0 overflow-hidden p-0 sm:max-w-[420px]">
 		{#if st.status === "checking"}
 			<div class="center">
 				<LoaderCircle class="text-muted-foreground size-6 animate-spin" />
-				<Dialog.Title class="text-base font-semibold">Checking for updates…</Dialog.Title>
+				<Dialog.Title class="text-lg font-semibold tracking-tight">Checking for updates…</Dialog.Title>
 			</div>
 		{:else if st.status === "current" || st.status === "idle"}
 			<div class="center">
 				<CircleCheck class="size-7 text-[oklch(0.6_0.15_150)]" />
-				<Dialog.Title class="text-base font-semibold">TallyBot is up to date</Dialog.Title>
+				<Dialog.Title class="text-lg font-semibold tracking-tight">TallyBot is up to date</Dialog.Title>
 				<Dialog.Description>You have the latest version, {updater.currentVersion}.</Dialog.Description>
 			</div>
 			<div class="foot">
@@ -80,7 +77,7 @@
 			<!-- a failed check, or an earlier failed install whose update the check couldn't find again -->
 			<div class="center">
 				<CircleX class="text-destructive size-7" />
-				<Dialog.Title class="text-base font-semibold"
+				<Dialog.Title class="text-lg font-semibold tracking-tight"
 					>{st.phase === "check" ? "Couldn't check for updates" : "The update didn't install"}</Dialog.Title
 				>
 				<Dialog.Description class="select-text">{st.message}</Dialog.Description>
@@ -91,9 +88,8 @@
 			</div>
 		{:else if update}
 			<div class="head">
-				<span class="badge"><CircleArrowUp class="size-5" /></span>
 				<div>
-					<Dialog.Title class="text-base leading-tight font-semibold">
+					<Dialog.Title class="text-lg leading-tight font-semibold tracking-tight">
 						{st.status === "ready"
 							? `TallyBot ${update.version} is ready to install`
 							: st.status === "error"
@@ -104,8 +100,8 @@
 										: `Couldn't download TallyBot ${update.version}`
 								: `TallyBot ${update.version} is available`}
 					</Dialog.Title>
-					<Dialog.Description class="text-[0.8rem]">
-						You have {updater.currentVersion}{date ? ` · released ${date}` : ""}
+					<Dialog.Description class="text-[0.8125rem]">
+						You have {updater.currentVersion}{date ? `. This one came out ${date}.` : "."}
 					</Dialog.Description>
 				</div>
 			</div>
@@ -137,7 +133,7 @@
 				{:else if st.status === "error"}
 					<p class="err"><CircleX class="size-4 shrink-0" /> <span class="select-text">{st.message}</span></p>
 					{#if st.phase === "install"}
-						<p class="text-muted-foreground text-[0.8rem]">You're still on {updater.currentVersion}.</p>
+						<p class="text-muted-foreground text-[0.8125rem]">You're still on {updater.currentVersion}.</p>
 					{/if}
 				{:else if st.status === "ready"}
 					<div class="warn">
@@ -155,7 +151,7 @@
 					<Button variant="ghost" onclick={() => (open = false)}>Not now</Button>
 					{#if update.installable}
 						<Button onclick={() => updater.download()}
-							>Download{#if update.sizeBytes} · {mb(update.sizeBytes)} MB{/if}</Button
+							>{update.sizeBytes ? `Download (${mb(update.sizeBytes)} MB)` : "Download"}</Button
 						>
 					{:else}
 						<!-- this install can't replace itself: the new build comes from the release page -->
@@ -186,54 +182,38 @@
 	.center {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
+		align-items: flex-start;
 		gap: 8px;
-		padding: 32px 24px 22px;
-		text-align: center;
+		padding: 22px 22px 20px;
 	}
 	.head {
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		padding: 20px 22px 16px;
-		border-bottom: 1px solid var(--border);
-	}
-	.badge {
-		display: grid;
-		place-items: center;
-		width: 40px;
-		height: 40px;
-		flex: none;
-		border-radius: 12px;
-		color: var(--primary);
-		background: color-mix(in oklab, var(--primary), var(--background) 90%);
+		padding: 20px 22px 0;
 	}
 	.content {
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
-		padding: 16px 22px 18px;
-		background: var(--muted);
+		padding: 16px 22px 20px;
 	}
 	.label {
-		font-size: 0.72rem;
+		font-size: 0.875rem;
 		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		color: var(--muted-foreground);
 		margin-bottom: 6px;
 	}
 	.notes {
 		list-style: disc;
 		margin: 0;
 		padding-left: 18px;
-		font-size: 0.84rem;
+		font-size: 0.8125rem;
 		line-height: 1.6;
 	}
 	.fw {
 		display: flex;
 		gap: 9px;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		line-height: 1.45;
 		color: var(--muted-foreground);
 	}
@@ -254,7 +234,7 @@
 	.err {
 		display: flex;
 		gap: 8px;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		color: var(--destructive);
 	}
 	.warn {
@@ -264,7 +244,7 @@
 		border-radius: var(--radius-lg);
 		border: 1px solid var(--border);
 		background: var(--background);
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		line-height: 1.45;
 	}
 	.warn :global(svg) {

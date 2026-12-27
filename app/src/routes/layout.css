@@ -2,30 +2,28 @@
 @import "tw-animate-css";
 @import "shadcn-svelte/tailwind.css";
 @import "@fontsource-variable/inter";
-@import "@fontsource/dm-serif-display/400-italic.css"; /* wordmark only — "Tally" italic display serif */
-@import "@fontsource-variable/space-grotesk"; /* wordmark only — "BOT" segment */
 @import "@fontsource/ibm-plex-mono"; /* 400 — MAC tails, ATEM IP, technical IDs */
 @import "@fontsource/ibm-plex-mono/500.css";
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
-	--titlebar-h: 68px; /* custom frameless titlebar; tall enough that the wordmark's "y" descender (~65px down) clears it. The settings sheet sits below it */
-	/* App-chrome surfaces (warm family, so the board reads as the brightest, lit panel):
-	   --chrome = the cream titlebar; --workspace = the warm taupe desk around the board.
-	   Board itself is --board (oklch 0.966 0.004 74), the brightest of the three. */
-	--chrome: oklch(0.957 0.011 85); /* soft cream (gently warm, not yellow) — the app's warm surface */
-	--workspace: var(--chrome); /* desk around the board = the same warm cream as the chrome */
-	--background: oklch(1 0 0);
-	--foreground: oklch(0.141 0.005 285.823);
+	--titlebar-h: 40px; /* custom frameless titlebar; the settings sheet and dialog backdrops start below it */
+	/* Neutral equipment greys, one hue (250). The switcher panel is the only dark surface, so
+	   the eye lands on the keys first. */
+	--chrome: oklch(0.905 0.004 250); /* titlebar */
+	--board: oklch(0.945 0.003 250); /* the bench everything sits on; trays derive from it */
+	--panel: oklch(0.275 0.008 250); /* switcher body */
+	--panel-foreground: oklch(0.96 0.003 250);
+	--panel-muted: oklch(0.76 0.008 250); /* secondary text on the panel, 7:1 */
+	--background: oklch(0.99 0.001 250);
+	--foreground: oklch(0.2 0.008 250);
 	--card: oklch(1 0 0);
 	--card-foreground: oklch(0.141 0.005 285.823);
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.141 0.005 285.823);
-	--primary: oklch(0.585 0.195 250); /* A2 — UI accent (Azure) */
-	--signal: oklch(
-		0.7 0.165 209
-	); /* B4 (Cyan) — energised-signal accent; trace rendering is still TBD */
+	--popover: oklch(0.99 0.001 250);
+	--popover-foreground: oklch(0.2 0.008 250);
+	--primary: oklch(0.53 0.17 252); /* UI accent (azure); white text on it passes AA */
+	--signal: oklch(0.64 0.13 225); /* energised signal path: active traces, gate, USB link */
 	/* Tally state — approximates the device LED states in docs/architecture.md, but tuned for
 	   skeuomorphic realism over LED-exact match: the UI mimics a real ATEM switch face.
 	   Live 255,0,0 · Preview 0,255,0 · Idle = light grey (the switch's unlit-but-present
@@ -38,33 +36,23 @@
 	   brightness bar in the light picker. Not a tally/signal colour (those are
 	   red/green/grey + cyan), so it reads as its own "warmth/intensity" axis. */
 	--brightness: oklch(0.81 0.16 78);
-	/* ── Board canvas (bespoke PCB-schematic surface) ─────────────────────────
-	   Warm off-white "greige" + a tonal dot-grid. Single home for the board look:
-	   retune here. Board surfaces (lanes / dock / gate) derive from --board via
-	   color-mix, so changing --board (or its hue) warms the whole board at once. */
-	--board: oklch(0.966 0.004 74); /* greige surface */
-	--board-dot-hue: 74; /* dot + surface tint hue */
-	--board-dot-space: 32px; /* dot-grid pitch */
-	--board-dot-size: 1.5px; /* dot radius */
-	--board-dot-alpha: 0.12; /* dot strength */
-	--board-dot: oklch(0.5 0.014 var(--board-dot-hue) / var(--board-dot-alpha));
 	--primary-foreground: oklch(0.97 0.014 254.604);
-	--secondary: oklch(0.967 0.001 286.375);
+	--secondary: oklch(0.94 0.004 250);
 	--secondary-foreground: oklch(0.21 0.006 285.885);
-	--muted: oklch(0.967 0.001 286.375);
-	--muted-foreground: oklch(0.552 0.016 285.938);
-	--accent: oklch(0.967 0.001 286.375);
+	--muted: oklch(0.955 0.003 250);
+	--muted-foreground: oklch(0.46 0.012 250);
+	--accent: oklch(0.945 0.004 250);
 	--accent-foreground: oklch(0.21 0.006 285.885);
 	--destructive: oklch(0.577 0.245 27.325);
-	--border: oklch(0.92 0.004 286.32);
-	--input: oklch(0.92 0.004 286.32);
-	--ring: oklch(0.585 0.195 250); /* focus ring = UI accent (Azure) */
+	--border: oklch(0.875 0.005 250);
+	--input: oklch(0.86 0.005 250);
+	--ring: var(--primary);
 	--chart-1: oklch(0.809 0.105 251.813);
 	--chart-2: oklch(0.623 0.214 259.815);
 	--chart-3: oklch(0.546 0.245 262.881);
 	--chart-4: oklch(0.488 0.243 264.376);
 	--chart-5: oklch(0.424 0.199 265.638);
-	--radius: 0.625rem;
+	--radius: 0.5rem;
 	--sidebar: oklch(0.985 0 0);
 	--sidebar-foreground: oklch(0.141 0.005 285.823);
 	--sidebar-primary: oklch(0.546 0.245 262.881);

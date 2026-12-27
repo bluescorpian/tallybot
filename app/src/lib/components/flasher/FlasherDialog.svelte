@@ -71,6 +71,7 @@
 	import * as Select from "$lib/components/ui/select";
 	import * as RadioGroup from "$lib/components/ui/radio-group";
 	import BrightnessBar, { toLevel, LEVELS } from "$lib/components/board/BrightnessBar.svelte";
+	import TallyLightPcb from "$lib/components/board/TallyLightPcb.svelte";
 	import { TRANSPORT_MODES, BRIDGE_LABEL, BRIDGE_DESC } from "$lib/components/board/transportModes";
 	import WifiCredentials, { cleanSsid, credentialsProblem } from "$lib/components/board/WifiCredentials.svelte";
 	import type { Flasher, FlashStage, FlashTarget } from "$lib/flasher/flasher";
@@ -78,7 +79,6 @@
 	import type { AppUpdate } from "$lib/updater/updater";
 	import { shortMac } from "$lib/boardState";
 	import Cpu from "@lucide/svelte/icons/cpu";
-	import Cable from "@lucide/svelte/icons/cable";
 	import Usb from "@lucide/svelte/icons/usb";
 	import Check from "@lucide/svelte/icons/check";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
@@ -345,12 +345,10 @@
 <Dialog.Root bind:open onOpenChangeComplete={onclosed}>
 	<Dialog.Content
 		showCloseButton={false}
-		overlayClass="bg-black/10 supports-backdrop-filter:backdrop-blur-none"
-		class="gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-[440px]"
+		class="gap-0 overflow-hidden p-0 sm:max-w-[440px]"
 	>
 		<div class="head">
-			<Cable class="text-muted-foreground size-[18px]" />
-			<Dialog.Title class="text-[0.95rem] font-semibold tracking-tight">{title}</Dialog.Title>
+			<Dialog.Title class="text-lg font-semibold tracking-tight">{title}</Dialog.Title>
 		</div>
 
 		<div class="body">
@@ -386,10 +384,12 @@
 				</ul>
 			{:else if !job}
 				<div class="plug">
-					<span class="plug-icon"><Usb class="size-7" /></span>
-					<h3>Plug a board into this PC by USB</h3>
-					<p>A brand-new board to set up as a light, or an existing light to update or reinstall.</p>
-					<p class="waiting"><LoaderCircle class="size-3.5 animate-spin" /> Waiting for a board…</p>
+					<div class="unit"><TallyLightPcb mac="" label="" ariaLabel="A tally light board" /></div>
+					<div class="plug-text">
+						<h3>Plug a board into this PC by USB</h3>
+						<p>A brand-new board to set up as a light, or an existing light to update or reinstall.</p>
+						<p class="waiting"><LoaderCircle class="size-3.5 animate-spin" /> Waiting for a board…</p>
+					</div>
 				</div>
 			{:else}
 				<!-- What's being flashed: the board/light, and the version it goes to. Constant across
@@ -424,7 +424,8 @@
 
 				{#if view === "plug"}
 					<div class="plug">
-						<span class="plug-icon"><Usb class="size-7" /></span>
+						<div class="unit"><TallyLightPcb mac={job.mac ?? ""} label={job.kind === "light" ? (name ?? "") : ""} /></div>
+						<div class="plug-text">
 						{#if replug}
 							<h3>Plug {name ?? "the board"} back in</h3>
 							<p>Then the install starts over from the beginning. Nothing is damaged.</p>
@@ -447,11 +448,12 @@
 								<Zap /> Flash it to find it
 							</Button>
 						{/if}
+						</div>
 					</div>
 				{:else if view === "found"}
 					<div class="plug">
-						<span class="plug-icon found"><Check class="size-7" /></span>
-						<h3>Found {name ?? "the board"} on USB</h3>
+						<div class="unit"><TallyLightPcb mac={job.mac ?? ""} label={job.kind === "light" ? (name ?? "") : ""} wired /></div>
+						<div class="plug-text"><h3>Found {name ?? "the board"} on USB</h3></div>
 					</div>
 				{:else if view === "review"}
 					<!-- the versions are in the target row above; the lead only adds what it doesn't say -->
@@ -838,17 +840,15 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		padding: 16px 22px 14px;
-		border-bottom: 1px solid var(--border);
+		padding: 20px 22px 0;
 	}
 	.body {
 		max-height: calc(100vh - 220px);
 		overflow-y: auto;
-		padding: 20px;
+		padding: 16px 22px 18px;
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
-		background: var(--muted);
 	}
 
 	/* the board/light being flashed */
@@ -858,17 +858,12 @@
 		gap: 12px;
 		padding: 12px 14px;
 		border: 1px solid var(--border);
-		border-radius: var(--radius-xl);
+		border-radius: var(--radius-md);
 		background: var(--background);
-		box-shadow: 0 1px 2px oklch(0 0 0 / 0.04);
 	}
 	.target-icon {
 		display: grid;
 		place-items: center;
-		width: 36px;
-		height: 36px;
-		border-radius: 10px;
-		background: var(--muted);
 		color: var(--muted-foreground);
 		flex: none;
 	}
@@ -879,11 +874,11 @@
 		flex: 1;
 	}
 	.target-kind {
-		font-size: 0.7rem;
+		font-size: 0.75rem;
 		color: var(--muted-foreground);
 	}
 	.target-id {
-		font-size: 0.85rem;
+		font-size: 0.875rem;
 		display: flex;
 		gap: 4px;
 		white-space: nowrap;
@@ -897,18 +892,14 @@
 	}
 	.ver {
 		font-family: var(--font-mono);
-		font-size: 0.7rem;
-		padding: 1px 7px;
-		border-radius: 999px;
-		border: 1px solid var(--border);
+		font-size: 0.75rem;
 	}
 	.ver.old {
 		color: var(--muted-foreground);
 	}
 	.ver.new {
 		color: var(--primary);
-		border-color: color-mix(in oklch, var(--primary), transparent 65%);
-		background: color-mix(in oklch, var(--primary), transparent 93%);
+		font-weight: 500;
 	}
 
 	/* Settings step */
@@ -917,7 +908,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		font-size: 0.85rem;
+		font-size: 0.875rem;
 	}
 	:global(.keep) label,
 	.mode {
@@ -936,13 +927,13 @@
 		gap: 8px;
 		padding: 12px 14px;
 		border: 1px solid var(--border);
-		border-radius: var(--radius-xl);
+		border-radius: var(--radius-md);
 		background: var(--background);
 		min-width: 0;
 	}
 	.cfg legend {
 		float: left;
-		font-size: 0.72rem;
+		font-size: 0.75rem;
 		color: var(--muted-foreground);
 		margin-bottom: 2px;
 	}
@@ -959,12 +950,12 @@
 	}
 	.mode-label {
 		display: block;
-		font-size: 0.85rem;
+		font-size: 0.875rem;
 		line-height: 1.2;
 	}
 	.mode-desc {
 		display: block;
-		font-size: 0.7rem;
+		font-size: 0.75rem;
 		line-height: 1.3;
 		color: var(--muted-foreground);
 	}
@@ -972,7 +963,7 @@
 		padding-left: 22px;
 	}
 	.bright-label {
-		font-size: 0.85rem;
+		font-size: 0.875rem;
 		font-weight: 500;
 	}
 	.summary {
@@ -982,9 +973,9 @@
 		margin: 0;
 		padding: 12px 14px;
 		border: 1px solid var(--border);
-		border-radius: var(--radius-xl);
+		border-radius: var(--radius-md);
 		background: var(--background);
-		font-size: 0.85rem;
+		font-size: 0.875rem;
 	}
 	.summary dt {
 		color: var(--muted-foreground);
@@ -994,7 +985,7 @@
 		min-width: 0;
 	}
 	.lead {
-		font-size: 0.85rem;
+		font-size: 0.875rem;
 		line-height: 1.5;
 		margin: 0 2px;
 	}
@@ -1003,10 +994,10 @@
 		display: flex;
 		gap: 10px;
 		padding: 11px 13px;
-		border-radius: var(--radius-lg);
+		border-radius: var(--radius-md);
 		border: 1px solid var(--border);
 		background: var(--background);
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		line-height: 1.45;
 	}
 	.callout :global(svg) {
@@ -1040,7 +1031,7 @@
 		padding: 10px 14px;
 		text-align: left;
 		border: 1px solid var(--border);
-		border-radius: var(--radius-xl);
+		border-radius: var(--radius-md);
 		background: var(--background);
 		cursor: pointer;
 		transition: border-color 0.12s ease;
@@ -1055,7 +1046,7 @@
 		align-items: flex-start;
 		gap: 8px;
 		padding: 13px 14px;
-		border-radius: var(--radius-xl);
+		border-radius: var(--radius-md);
 		border: 1px solid color-mix(in oklch, var(--primary), transparent 70%);
 		background: color-mix(in oklab, var(--primary), var(--background) 95%);
 	}
@@ -1063,61 +1054,43 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		font-size: 0.85rem;
+		font-size: 0.875rem;
 		font-weight: 600;
 	}
 	.newer p {
 		margin: 0;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		line-height: 1.5;
 		color: var(--muted-foreground);
 	}
 
-	/* wireless light: plug it in first */
+	/* waiting for a cable: the board to plug in, and what to do with it */
 	.plug {
 		display: flex;
-		flex-direction: column;
 		align-items: center;
-		text-align: center;
-		gap: 8px;
-		padding: 18px 8px 4px;
+		gap: 22px;
+		padding: 4px 4px 8px;
 	}
-	.plug-icon {
-		display: grid;
-		place-items: center;
-		width: 64px;
-		height: 64px;
-		margin-bottom: 6px;
-		border-radius: 50%;
-		color: var(--primary);
-		background: color-mix(in oklab, var(--primary), var(--background) 90%);
-		box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary), transparent 60%);
-		animation: ping 2.2s ease-out infinite;
+	.unit {
+		flex: none;
+		width: 92px;
 	}
-	@keyframes ping {
-		0% {
-			box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary), transparent 55%);
-		}
-		80%,
-		100% {
-			box-shadow: 0 0 0 16px color-mix(in oklch, var(--primary), transparent 100%);
-		}
+	.plug-text {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+		min-width: 0;
 	}
 	.plug h3 {
-		font-size: 0.95rem;
+		font-size: 1rem;
 		font-weight: 600;
 	}
 	.plug p {
 		margin: 0;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		line-height: 1.5;
 		color: var(--muted-foreground);
-		max-width: 32ch;
-	}
-	.plug-icon.found {
-		color: oklch(0.6 0.15 150);
-		background: color-mix(in oklab, oklch(0.6 0.15 150), var(--background) 88%);
-		animation: none;
 	}
 	.plug .wrong {
 		display: flex;
@@ -1126,7 +1099,7 @@
 		margin-top: 8px;
 		max-width: 34ch;
 		color: var(--destructive);
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 	}
 	.plug .waiting {
 		display: flex;
@@ -1142,14 +1115,14 @@
 		margin: 0;
 		padding: 6px 14px;
 		border: 1px solid var(--border);
-		border-radius: var(--radius-xl);
+		border-radius: var(--radius-md);
 		background: var(--background);
 	}
 	.step {
 		display: flex;
 		gap: 11px;
-		padding: 9px 0;
-		font-size: 0.84rem;
+		padding: 6px 0;
+		font-size: 0.8125rem;
 	}
 	.mark {
 		display: grid;
@@ -1197,7 +1170,7 @@
 	}
 	.pct {
 		font-family: var(--font-mono);
-		font-size: 0.72rem;
+		font-size: 0.75rem;
 		color: var(--muted-foreground);
 		width: 3.2ch;
 		text-align: right;
@@ -1208,18 +1181,18 @@
 		display: flex;
 		gap: 11px;
 		padding: 14px;
-		border-radius: var(--radius-xl);
+		border-radius: var(--radius-md);
 		border: 1px solid var(--border);
 		background: var(--background);
 	}
 	.outcome h3 {
-		font-size: 0.9rem;
+		font-size: 0.875rem;
 		font-weight: 600;
 		margin-bottom: 4px;
 	}
 	.outcome p {
 		margin: 0;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		line-height: 1.5;
 		color: var(--muted-foreground);
 	}
@@ -1243,7 +1216,7 @@
 		list-style: decimal;
 		margin: 8px 0 0;
 		padding-left: 18px;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		line-height: 1.6;
 		color: var(--muted-foreground);
 	}
@@ -1261,7 +1234,7 @@
 		margin-top: 6px;
 		padding: 8px 10px;
 		font-family: var(--font-mono);
-		font-size: 0.7rem;
+		font-size: 0.75rem;
 		line-height: 1.5;
 		border-radius: var(--radius-md);
 		background: var(--background);
@@ -1283,7 +1256,7 @@
 		display: flex;
 		align-items: center;
 		gap: 7px;
-		font-size: 0.8rem;
+		font-size: 0.8125rem;
 		color: var(--muted-foreground);
 	}
 	.foot-msg.warn {

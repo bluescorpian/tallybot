@@ -7,7 +7,7 @@
 	// "ESP-NOW" with no rework. Wi-Fi needs credentials, so picking it opens its OWN
 	// page (DeviceWifi) rather than expanding inline — keeping this pane short.
 	//
-	// Flat shadcn surface (the popover is flat, not the neumorphic board). Cyan
+	// Flat shadcn surface (the popover is flat, not a moulded board part). Cyan
 	// `--signal` is activity (the wired chip), never a tally state.
 	import { Switch } from "$lib/components/ui/switch/index.js";
 	import type { BoardLight, LightActions } from "$lib/components/board/types";
@@ -63,7 +63,7 @@
 <!-- Header: back to the picker, plus which light + its wired state -->
 <PopoverPageHeader title="Configure" {onback}>
 	{#snippet subtitle()}
-		<span class="text-muted-foreground flex items-center gap-1.5 text-[0.68rem] leading-tight">
+		<span class="text-muted-foreground flex items-center gap-1.5 text-xs leading-tight">
 			<span class="font-mono">{light.label}</span>
 			{#if wired}
 				<span class="text-signal inline-flex items-center gap-0.5"><Usb class="size-3" /> wired</span>
@@ -76,12 +76,12 @@
 
 <!-- CONNECTION: a flat list of transport modes (current marked, like the assign list) -->
 <div class="px-1.5 py-1.5">
-	<p class="text-muted-foreground px-1.5 pt-1 pb-1.5 text-[0.68rem]">Where will this light run?</p>
+	<p class="text-muted-foreground px-1.5 pt-1 pb-1.5 text-xs">Where will this light run?</p>
 	{#each MODES as m (m.id)}
 		{@const current = !m.disabled && light.provisionedMode === m.id}
 		<button
 			type="button"
-			class="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors
+			class="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none transition-colors
 				{m.disabled
 				? 'cursor-default opacity-55'
 				: 'hover:bg-accent focus-visible:bg-accent cursor-pointer'}"
@@ -97,19 +97,19 @@
 					<span class="shrink-0">{m.label}</span>
 					{#if m.disabled}
 						<span
-							class="text-muted-foreground border-border rounded-full border px-1.5 py-px text-[0.58rem] font-normal"
+							class="text-muted-foreground border-border rounded-sm border px-1.5 py-px text-xs font-normal"
 							>Soon</span
 						>
 					{:else if m.id === "wifi" && light.provisionedMode === "wifi" && light.ssid}
 						<!-- The configured network, shown as a pill beside "Wi-Fi" so it reads at a
 						     glance; long SSIDs truncate with the full name on hover. -->
 						<span
-							class="text-muted-foreground border-border max-w-[6.5rem] truncate rounded-full border px-1.5 py-px font-mono text-[0.58rem] font-normal"
+							class="text-muted-foreground border-border max-w-[6.5rem] truncate rounded-sm border px-1.5 py-px font-mono text-xs font-normal"
 							title={light.ssid}>{light.ssid}</span
 						>
 					{/if}
 				</span>
-				<span class="text-muted-foreground block text-[0.68rem] leading-tight">{m.desc}</span>
+				<span class="text-muted-foreground block text-xs leading-tight">{m.desc}</span>
 			</span>
 			{#if current}
 				<Check class="text-primary size-4 shrink-0" />
@@ -127,18 +127,18 @@
 	{@const ch = light.espnowChannel}
 	<div class="bg-border h-px"></div>
 	<div class="px-3 py-2.5">
-		<p class="text-muted-foreground pb-1 text-[0.68rem]">ESP-NOW channel</p>
+		<p class="text-muted-foreground pb-1 text-xs">ESP-NOW channel</p>
 		<div class="flex items-center justify-between gap-2">
 			<span class="text-sm leading-tight">
 				<span class="font-mono font-medium select-text">{ch.stored}</span>
-				<span class="text-muted-foreground text-[0.68rem]"
+				<span class="text-muted-foreground text-xs"
 					>{ch.stored === ch.rig ? "· same as the rig" : `· the rig is on ${ch.rig}`}</span
 				>
 			</span>
 			{#if ch.stored !== ch.rig}
 				<button
 					type="button"
-					class="text-foreground border-border bg-background hover:bg-accent focus-visible:ring-ring inline-flex h-7 shrink-0 cursor-pointer items-center rounded-lg border px-2 text-[0.72rem] font-medium shadow-sm transition-colors outline-none focus-visible:ring-2"
+					class="text-foreground border-border bg-background hover:bg-accent focus-visible:ring-ring inline-flex h-7 shrink-0 cursor-pointer items-center rounded-md border px-2 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
 					onclick={() => actions.setTransport?.(light.mac, "espnow")}>Move to {ch.rig}</button
 				>
 			{/if}
@@ -153,12 +153,12 @@
 {#if espnowCapable}
 	<div class="bg-border h-px"></div>
 	<div class="px-1.5 py-1.5">
-		<p class="text-muted-foreground px-1.5 pt-1 pb-1.5 text-[0.68rem]">This light can also…</p>
-		<div class="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
+		<p class="text-muted-foreground px-1.5 pt-1 pb-1.5 text-xs">This light can also…</p>
+		<div class="flex items-center gap-2.5 rounded-md px-2 py-1.5">
 			<Network class="text-muted-foreground size-4 shrink-0" />
 			<span class="min-w-0 flex-1">
 				<span class="block text-sm leading-tight {light.bridge ? 'font-medium' : ''}">{BRIDGE_LABEL}</span>
-				<span class="text-muted-foreground block text-[0.68rem] leading-tight">
+				<span class="text-muted-foreground block text-xs leading-tight">
 					{BRIDGE_DESC}
 				</span>
 			</span>
@@ -173,7 +173,7 @@
 
 <div class="bg-border h-px"></div>
 
-<p class="text-muted-foreground flex items-start gap-1.5 px-3 py-2.5 text-[0.68rem] leading-snug">
+<p class="text-muted-foreground flex items-start gap-1.5 px-3 py-2.5 text-xs leading-snug">
 	<Usb class="mt-px size-3 shrink-0" />
 	<span>While it’s plugged in, this light always runs over USB.</span>
 </p>

@@ -12,6 +12,6 @@
 <DialogPrimitive.Overlay
 	bind:ref
 	data-slot="dialog-overlay"
-	class={cn("data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/30 duration-100 supports-backdrop-filter:backdrop-blur-sm fixed inset-x-0 bottom-0 top-[var(--titlebar-h,0px)] isolate z-50", className)}
+	class={cn("data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/15 duration-100 fixed inset-x-0 bottom-0 top-[var(--titlebar-h,0px)] isolate z-50", className)}
 	{...restProps}
 />
