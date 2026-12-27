@@ -15,9 +15,9 @@
  * orchestrator (`src/app.ts`) merges this with live connection state for the engine.
  */
 
-import { copyFile, mkdir, open, readFile, rename } from "node:fs/promises";
-import { dirname } from "node:path";
+import { copyFile, readFile } from "node:fs/promises";
 
+import { writeFileAtomically } from "./atomic-write.ts";
 import { DEFAULT_MIX_EFFECTS, normalizeMixEffects } from "./engine.ts";
 import { DEFAULT_BRIGHTNESS, ESPNOW_CHANNEL, Transport, isEspnowChannel, isMac } from "./protocol.ts";
 
@@ -384,22 +384,8 @@ export class ConfigStore {
     // This write's own result goes to its caller (it rejects if the write failed), but the chain
     // carries on past a failure: every write is the whole working set, so the next one retries
     // everything a failed one lost. A chain left rejected would skip every later write.
-    const write = this.#writeChain.then(() => this.#writeAtomically(json));
+    const write = this.#writeChain.then(() => writeFileAtomically(this.#filePath, json));
     this.#writeChain = write.catch(() => {});
     return write;
-  }
-
-  async #writeAtomically(json: string): Promise<void> {
-    await mkdir(dirname(this.#filePath), { recursive: true });
-    const tmp = `${this.#filePath}.tmp`;
-    const handle = await open(tmp, "w");
-    try {
-      await handle.writeFile(json, "utf8");
-      // On disk before the rename makes it the file: otherwise a power cut can leave it empty.
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    await rename(tmp, this.#filePath); // atomic on the same filesystem
   }
 }
