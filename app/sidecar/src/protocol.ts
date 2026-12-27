@@ -9,10 +9,13 @@
  *     opaque so this file stays the single payload codec authority).
  *   • `tools/src/device-protocol.ts`   (the simulated device's half: HELLO/FIRMWARE/HEARTBEAT
  *     encoders and the SET_COLOR decoder, on top of this file's constants).
+ * `protocol-vectors.json` (beside this file) pins the shared constants and byte-exact payloads for
+ * the first two and this file, so a one-sided change fails CI instead of a flashed light. A
+ * protocol change edits that file too.
  *
  * **Frames are exact-length.** Every decoder (here, the firmware's and the shell's) rejects a
  * message whose length doesn't match its type, so a field can't be appended to a message the
- * field already parses. A protocol change adds a new message type instead, which old parsers
+ * decoder already parses. A protocol change adds a new message type instead, which old parsers
  * skip (FIRMWARE is the worked example). Two exceptions: the STATUS decoder reads the trailing
  * `[channel][bridging]` bytes only when they're present, and SET_BRIDGE's v4 `txPower` byte is
  * sent only to a device whose HELLO says v4 (`docs/architecture.md` "Versioning").

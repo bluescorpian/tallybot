@@ -2,7 +2,8 @@
 //
 // This file is the C++ mirror of `app/sidecar/src/protocol.ts` (the source of truth;
 // see `docs/architecture.md` "Binary Message Protocol"), which lists the other mirrors.
-// Keep them in lockstep.
+// Keep them in lockstep: `node scripts/check-protocol-mirrors.mjs` (CI) compiles this header on the
+// host and checks it against `app/sidecar/src/protocol-vectors.json`.
 //
 // Frames are exact-length: the decoder below rejects a message whose length doesn't match
 // its type, and so do the hosts. A protocol change adds a new message type (old parsers skip
