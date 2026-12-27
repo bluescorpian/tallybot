@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+	<!-- TallyBot's mark: a lit switcher key, in the app's own materials (app/src/routes/layout.css).
+	     scripts/make-icons.sh renders every icon size from this file. -->
+	<defs>
+		<linearGradient id="body" x2="0" y2="1">
+			<stop stop-color="#47494c" />
+			<stop offset="1" stop-color="#26282a" />
+		</linearGradient>
+		<radialGradient id="lens" cx=".5" cy=".44" r=".72">
+			<stop stop-color="#ff8c87" />
+			<stop offset=".45" stop-color="#f5484f" />
+			<stop offset="1" stop-color="#cf1226" />
+		</radialGradient>
+		<linearGradient id="edge" x2="0" y2="1">
+			<stop stop-color="#fff" stop-opacity=".5" />
+			<stop offset=".35" stop-color="#fff" stop-opacity="0" />
+		</linearGradient>
+		<filter id="spill" x="-30%" y="-30%" width="160%" height="160%">
+			<feGaussianBlur stdDeviation="38" />
+		</filter>
+		<clipPath id="face"><rect width="1024" height="1024" rx="224" /></clipPath>
+	</defs>
+	<g clip-path="url(#face)">
+		<rect width="1024" height="1024" fill="url(#body)" />
+		<rect x="4" y="4" width="1016" height="1016" rx="220" fill="none" stroke="#fff" stroke-opacity=".13" stroke-width="8" />
+		<rect x="150" y="150" width="724" height="724" rx="150" fill="#ff2a3c" opacity=".55" filter="url(#spill)" />
+	</g>
+	<!-- the well, then the key standing in it -->
+	<rect x="150" y="150" width="724" height="724" rx="156" fill="#111213" />
+	<rect x="184" y="184" width="656" height="656" rx="124" fill="url(#lens)" />
+	<rect x="188" y="188" width="648" height="648" rx="120" fill="none" stroke="url(#edge)" stroke-width="8" />
+	<path d="M326 338h372v104H568v262H456V442H326z" fill="#1b0c0e" />
+</svg>
