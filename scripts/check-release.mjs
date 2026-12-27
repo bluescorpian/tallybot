@@ -22,6 +22,16 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 const json = (path) => JSON.parse(read(path));
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
+/** C/C++ source without its comments and the whitespace they leave; strings (raw ones too) are kept whole. */
+const code = (source) =>
+  source
+    .replace(
+      /R"([^()\\\s]*)\([\s\S]*?\)\1"|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+      (token) => (token.startsWith("/") ? " " : token),
+    )
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{2,}/g, "\n");
+
 const errors = [];
 const fail = (message) => errors.push(message);
 const notes = [];
@@ -84,6 +94,16 @@ if (tag) {
   if (previous) {
     // What ends up in the image: everything under firmware/ but its docs, the test dir, legacy/
     // (the retired firmware, never built) and nvs-layout.json (what staging checks the image against).
+    // A source file whose comments alone changed doesn't count: a bump would put an update badge on
+    // every light for the same firmware.
+    const commentsOnly = (f) => {
+      if (!/\.(h|c|cpp)$/.test(f)) return false;
+      try {
+        return code(git("show", `${previous}:${f}`)) === code(git("show", `${tag}:${f}`));
+      } catch {
+        return false; // added or removed
+      }
+    };
     const changed = git("diff", "--name-only", previous, tag, "--", "firmware")
       .split("\n")
       .filter(
@@ -93,7 +113,8 @@ if (tag) {
           !f.startsWith("firmware/test/") &&
           !f.startsWith("firmware/legacy/") &&
           f !== "firmware/.gitignore" &&
-          f !== "firmware/nvs-layout.json",
+          f !== "firmware/nvs-layout.json" &&
+          !commentsOnly(f),
       );
     let previousVersion = null;
     try {
