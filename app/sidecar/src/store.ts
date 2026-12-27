@@ -14,7 +14,7 @@
  * orchestrator (`src/app.ts`) merges this with live connection state for the engine.
  */
 
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { DEFAULT_BRIGHTNESS, ESPNOW_CHANNEL, Transport, isEspnowChannel, isMac } from "./protocol.ts";
@@ -62,6 +62,11 @@ interface PersistedShape {
   bridgeMac: string | null;
   /** The rig's ESP-NOW channel (1–13), session-level like `bridgeMac`. */
   espnowChannel: number;
+  /**
+   * The transmit power test (`power-test.ts`). Absent, and so invisible in the UI, unless someone
+   * adds it to the file by hand; once there, the operator can turn it off and on in settings.
+   */
+  powerTest?: boolean;
   devices: Record<string, DeviceConfig>;
 }
 
@@ -73,6 +78,7 @@ interface Session {
   sourceIp: string | null;
   bridgeMac: string | null;
   espnowChannel: number;
+  powerTest?: boolean;
 }
 
 const DEFAULT_SESSION: Session = {
@@ -114,6 +120,7 @@ function coerceShape(value: unknown): { session: Session; devices: Map<string, D
     sourceIp?: unknown;
     bridgeMac?: unknown;
     espnowChannel?: unknown;
+    powerTest?: unknown;
     devices?: unknown;
   };
   const sourceIp = typeof raw.sourceIp === "string" ? raw.sourceIp : null;
@@ -135,7 +142,9 @@ function coerceShape(value: unknown): { session: Session; devices: Map<string, D
       if (device) devices.set(mac, device);
     }
   }
-  return { session: { sourceIp, bridgeMac, espnowChannel }, devices };
+  const session: Session = { sourceIp, bridgeMac, espnowChannel };
+  if (typeof raw.powerTest === "boolean") session.powerTest = raw.powerTest;
+  return { session, devices };
 }
 
 export class ConfigStore {
@@ -167,9 +176,12 @@ export class ConfigStore {
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(text);
+      parsed = JSON.parse(text.replace(/^\uFEFF/, "")); // a Windows editor may add a byte-order mark
     } catch {
-      parsed = null; // corrupt JSON → start from defaults rather than refuse to launch
+      // Start from defaults rather than refuse to launch, but keep the file: the next save would
+      // overwrite it, and a slip while editing by hand shouldn't cost every assignment.
+      parsed = null;
+      await copyFile(filePath, `${filePath}.corrupt`).catch(() => {});
     }
     const { session, devices } = coerceShape(parsed);
     return new ConfigStore(filePath, session, devices);
@@ -189,6 +201,11 @@ export class ConfigStore {
   /** The rig's ESP-NOW channel (1–13; {@link ESPNOW_CHANNEL} until one is set). */
   get espnowChannel(): number {
     return this.#session.espnowChannel;
+  }
+
+  /** Whether the transmit power test is on, or null when the file doesn't mention it. */
+  get powerTest(): boolean | null {
+    return this.#session.powerTest ?? null;
   }
 
   /** The persisted config for one device, if any. */
@@ -221,6 +238,13 @@ export class ConfigStore {
   setEspnowChannel(channel: number): Promise<void> {
     if (!isEspnowChannel(channel)) throw new RangeError(`not an ESP-NOW channel (1–13): ${channel}`);
     this.#session.espnowChannel = channel;
+    return this.#persist();
+  }
+
+  /** Turn the power test on or off. Ignored unless the file already mentions it. */
+  setPowerTest(enabled: boolean): Promise<void> {
+    if (this.#session.powerTest === undefined) return Promise.resolve();
+    this.#session.powerTest = enabled;
     return this.#persist();
   }
 

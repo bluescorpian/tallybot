@@ -288,6 +288,8 @@ export class UsbTransport extends EventEmitter {
       // device the frame arrived on; the EspNowTransport decodes `inner` itself (the envelope is
       // the only layer the bridge adds), so we just re-emit rather than dispatch here.
       this.emit("relayed", { bridgeMac: frame.mac, srcMac: decoded.srcMac, inner: decoded.inner });
+    } else if (decoded.kind === "bridgeStats") {
+      this.emit("bridgeStats", { bridgeMac: frame.mac, lights: decoded.lights });
     } else if (decoded.kind === "scanResult") {
       this.#onScanResult(frame.mac, decoded);
     }

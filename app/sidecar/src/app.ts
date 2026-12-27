@@ -24,11 +24,14 @@ import {
 } from "./engine.ts";
 import { AtemFinder } from "./atem-finder.ts";
 import { BridgeWatch } from "./bridge-watch.ts";
+import { LinkMonitor } from "./link-monitor.ts";
+import { PowerTest } from "./power-test.ts";
 import type { DeviceTransportEvents } from "./device-events.ts";
 import { FaultBook, type FaultReport, describeError } from "./faults.ts";
 import type { DeviceConfig, DeviceReport } from "./store.ts";
 import type {
   BridgeTxPower,
+  Device,
   DeviceFirmware,
   DeviceTransport,
   DeviceWifiState,
@@ -44,6 +47,7 @@ import { channelCongestion, suggestChannel } from "./channel-scan.ts";
 import {
   BRIDGE_TX_POWER,
   type Color,
+  type LightTally,
   DEFAULT_BRIGHTNESS,
   ESPNOW_CHANNEL_MAX,
   ESPNOW_CHANNEL_MIN,
@@ -54,6 +58,7 @@ import {
   macTail,
   supportsChannelSelection,
   supportsEspNow,
+  supportsTxPower,
   wifiCredentialsProblem,
 } from "./protocol.ts";
 import { provisionedModeName, transportModeValue } from "./usb-transport.ts";
@@ -115,6 +120,8 @@ export interface ProvisioningPort {
 export interface EspNowBridgePort {
   /** Point outbound RELAY frames at this bridge MAC (null = no bridge designated). */
   setBridgeMac(mac: string | null): void;
+  /** Set a relayed light's transmit power (quarter-dBm) for the next few seconds; see `TX_POWER_LEASE_MS`. */
+  sendTxPower(mac: string, txPower: number): boolean;
 }
 
 /**
@@ -145,6 +152,8 @@ export interface StorePort {
   readonly bridgeMac: string | null;
   /** The rig's ESP-NOW channel (1–13). Persisted. */
   readonly espnowChannel: number;
+  /** The transmit power test: on, off, or null when the state file doesn't mention it. */
+  readonly powerTest: boolean | null;
   device(mac: string): DeviceConfig | undefined;
   devices(): Array<[string, DeviceConfig]>;
   setSourceIp(ip: string | null): Promise<void>;
@@ -152,6 +161,8 @@ export interface StorePort {
   setBridgeMac(mac: string | null): Promise<void>;
   /** Set the rig's ESP-NOW channel; throws outside 1–13. */
   setEspnowChannel(channel: number): Promise<void>;
+  /** Turn the power test on or off (ignored while {@link powerTest} is null). */
+  setPowerTest(enabled: boolean): Promise<void>;
   /** Record a device's reported protocol version / provisioned transport (writes only on a change). */
   noteReported(mac: string, report: DeviceReport): Promise<void>;
   assign(mac: string, inputId: number): Promise<void>;
@@ -241,6 +252,16 @@ const REFRESH_PERIOD_MS = HOST_SILENCE_TIMEOUT_MS / KEYFRAMES_PER_LINK_TIMEOUT;
  */
 const WATCH_TICK_MS = 1000;
 
+const TX_POWER_BYTE: Record<BridgeTxPower, number> = {
+  full: BRIDGE_TX_POWER.FULL,
+  reduced: BRIDGE_TX_POWER.REDUCED,
+};
+
+/** What a light's LOG says when it relinks (firmware `reportRelink`); captures its link-timeout count. */
+const RELINK_REPORT = /^relink gap \d+ms timeout#(\d+)/;
+/** A bridge's send counters (firmware `logBridgeStats`). */
+const BRIDGE_COUNTERS = /^bridge \d+s: /;
+
 /**
  * The brightness to drive a breathing device this tick: its configured brightness modulated by
  * a raised cosine over {@link BREATHE_PERIOD_MS}, from {@link BREATHE_FLOOR} up to full and back.
@@ -292,6 +313,10 @@ export interface SidecarAppDeps {
   dev?: boolean;
 }
 
+function linkState(weak: boolean | null): Device["link"] {
+  return weak === null ? null : weak ? "weak" : "ok";
+}
+
 /** The fault key for a light's latest WARN/ERROR line (cleared when it reconnects). */
 function deviceLogFault(mac: string): string {
   return `device:${mac}:log`;
@@ -329,6 +354,10 @@ export class SidecarApp {
   readonly #atemFinder: AtemFinder;
   /** When to poll the designated bridge and when to re-assert its bridge mode. */
   readonly #bridgeWatch = new BridgeWatch();
+  /** How each ESP-NOW light's radio link is doing. */
+  readonly #links: LinkMonitor;
+  /** The unattended transmit power test; ticked only while the state file enables it. */
+  readonly #powerTest: PowerTest;
 
   /** The subnet sweep in flight, shared by whoever asks while it runs, so two never overlap. */
   #sweep: Promise<SourceScanHit[]> | null = null;
@@ -401,6 +430,17 @@ export class SidecarApp {
       log: this.#log,
     });
 
+    this.#links = new LinkMonitor((mac, line) => this.#log(`light ${mac} ${line}`));
+    this.#powerTest = new PowerTest({
+      weakLights: () => this.#links.weakLights(),
+      recentLoss: (mac) => this.#links.recentLoss(mac),
+      canSetPower: (mac) => supportsTxPower(this.#online.get(mac) ?? 0),
+      bridgePower: () => this.#bridgeTxPower,
+      setBridgePower: () => this.#reassertBridge(),
+      setLightPower: (mac, power) => void this.#espnow.sendTxPower(mac, TX_POWER_BYTE[power]),
+      log: this.#log,
+    });
+
     this.#ipc.on("command", (command) => void this.#run(command));
 
     this.#server.on("deviceConnected", ({ mac, version }) => {
@@ -411,12 +451,16 @@ export class SidecarApp {
       // A device that left USB but is still reachable (it reverts to TCP or ESP-NOW) has no live
       // STATUS any more, so what the last one said (mode, join progress, channel, bridging) is stale.
       if (this.#provisioning.transportOf(mac) !== "usb") this.#dropUsbState(mac);
+      if (this.#provisioning.transportOf(mac) !== "espnow") this.#links.forget(mac);
       // Pull a fresh STATUS so an already-provisioned device reports its mode/ssid-state at once,
       // rather than waiting for a spontaneous frame (no-op for non-USB devices).
       this.#provisioning.requestStatus(mac);
       // SET_BRIDGE is runtime-only on the device, so the host re-asserts it on every (re)connect of
       // the designated bridge — a replug or reboot re-enters bridge mode without operator action.
-      if (mac === this.#store.bridgeMac) this.#bridgeWatch.reset();
+      if (mac === this.#store.bridgeMac) {
+        this.#bridgeWatch.reset();
+        this.#powerTest.stop("the bridge reconnected");
+      }
       this.#assertBridgeIfDesignated(mac, version);
       // Keep the version of every light the store knows, and learn any light heard over the radio
       // (it is an ESP-NOW light by definition), so the channel picker can name the ones too old to
@@ -433,6 +477,8 @@ export class SidecarApp {
       this.#online.delete(mac);
       this.#lastColor.delete(mac); // forget it, so a reconnect is sent its colour afresh
       this.#dropUsbState(mac); // stale once it's gone
+      this.#links.forget(mac);
+      if (mac === this.#store.bridgeMac) this.#powerTest.stop("the bridge left");
       this.#log(`device disconnected: ${mac}`);
       this.#sync();
     });
@@ -450,6 +496,10 @@ export class SidecarApp {
       this.#firmware.set(mac, version);
       this.#log(`device ${mac} runs firmware ${version}`);
       this.#sync();
+    });
+    this.#server.on("bridgeStats", ({ bridgeMac, lights }) => this.#onBridgeStats(bridgeMac, lights));
+    this.#server.on("linkStats", ({ mac, stats }) => {
+      if (this.#links.reported(mac, stats, performance.now())) this.#onDropout(mac);
     });
     // A light's connection failing (a frame it sent that can't be decoded, a socket error, a failed
     // discovery reply): one fault, replaced by the next, that the operator can dismiss. Nothing clears it on
@@ -487,10 +537,17 @@ export class SidecarApp {
     });
     // A light's WARN/ERROR lines (its own LOG frames, relayed ones such as an ESP-NOW relink gap,
     // and a transport's notes on it such as a TCP expiry) are a per-light fault holding the latest
-    // line, so the operator sees an outage the light itself noticed. INFO stays in the log file.
+    // line, so the operator sees an outage the light itself noticed. INFO stays in the log file, and so does
+    // the radio's own bookkeeping: an ESP-NOW light's lines are all about its link, which the board
+    // shows as weak or offline, and a bridge's send counters mean nothing to an operator.
     this.#provisioning.on("log", ({ mac, level, text }) => {
       this.#ipc.send({ type: "deviceLog", mac, level, text });
-      if (level === "info") return;
+      if (this.#provisioning.transportOf(mac) === "espnow") {
+        const relink = RELINK_REPORT.exec(text);
+        if (relink && this.#links.timedOut(mac, Number(relink[1]), performance.now())) this.#onDropout(mac);
+        return;
+      }
+      if (level === "info" || BRIDGE_COUNTERS.test(text)) return;
       this.#report({ key: deviceLogFault(mac), level, mac, message: `Light ${macTail(mac)}: ${text.trim()}` });
     });
 
@@ -536,6 +593,7 @@ export class SidecarApp {
 
   /** Shut down cleanly: stop the animation clock, the server, the ATEM, flush pending writes. */
   async stop(): Promise<void> {
+    this.#powerTest.stop("TallyBot is closing");
     this.#setAnimating(false);
     this.#stopRefresh?.();
     this.#stopRefresh = null;
@@ -662,6 +720,13 @@ export class SidecarApp {
       case "setBridgeTxPower":
         await this.#setBridgeTxPower(command.txPower);
         break;
+      case "setPowerTest":
+        if (this.#store.powerTest === null) break;
+        await this.#save(this.#store.setPowerTest(command.enabled));
+        this.#log(`power test turned ${command.enabled ? "on" : "off"}`);
+        if (!command.enabled) this.#powerTest.stop("turned off in settings");
+        this.#sync();
+        break;
       case "scanSources":
         void this.#scan();
         break;
@@ -691,6 +756,7 @@ export class SidecarApp {
       this.#sync();
       return;
     }
+    this.#powerTest.stop("another bridge was chosen"); // while the old one is still the bridge, to put its power back
     await this.#save(this.#store.setBridgeMac(mac));
     // Stand the old bridge down so two devices never both relay (only matters while it's cabled).
     if (previous !== null) {
@@ -728,6 +794,33 @@ export class SidecarApp {
     this.#sendBridge(mac, true, version);
   }
 
+  // ── Radio link quality ───────────────────────────────────────────────────────────
+
+  /** The designated bridge's send tally, once a second: judge every link, then advance the power test. */
+  #onBridgeStats(bridgeMac: string, lights: readonly LightTally[]): void {
+    if (bridgeMac !== this.#store.bridgeMac) return;
+    // The bridge keeps a light that went offline or was cabled; only one served over ESP-NOW counts.
+    const served = lights.filter(({ mac }) => this.#provisioning.transportOf(mac) === "espnow");
+    const now = performance.now();
+    let changed = false;
+    for (const tally of served) changed = this.#links.sent(tally, now) || changed;
+    if (changed) this.#sync();
+    // A scan takes the bridge off its channel, so nothing sent then says anything about power.
+    if (this.#store.powerTest === true && this.#wifiScanningOn !== bridgeMac) this.#powerTest.tick(served);
+  }
+
+  /** A light lost the bridge (and has its link back, or it couldn't have said so). */
+  #onDropout(mac: string): void {
+    this.#powerTest.droppedOut(mac);
+    this.#sync();
+  }
+
+  /** Send the designated bridge its current settings, if it is here to take them. */
+  #reassertBridge(): void {
+    const mac = this.#store.bridgeMac;
+    if (mac !== null) this.#sendBridge(mac, true, this.#online.get(mac));
+  }
+
   /** Re-assert SET_BRIDGE 1 if `mac` is the designated bridge — used on every (re)connect. */
   #assertBridgeIfDesignated(mac: string, version: number | undefined): void {
     if (this.#store.bridgeMac === mac) this.#sendBridge(mac, true, version);
@@ -745,9 +838,7 @@ export class SidecarApp {
     if (version === undefined || !supportsEspNow(version)) return;
     const txPower =
       enabled && supportsChannelSelection(version)
-        ? this.#bridgeTxPower === "reduced"
-          ? BRIDGE_TX_POWER.REDUCED
-          : BRIDGE_TX_POWER.FULL
+        ? TX_POWER_BYTE[this.#powerTest.bridgeOverride ?? this.#bridgeTxPower]
         : undefined;
     this.#provisioning.setBridge(mac, enabled, this.#store.espnowChannel, txPower);
     if (enabled) this.#bridgeWatch.asserted();
@@ -781,6 +872,7 @@ export class SidecarApp {
       return;
     }
     if (channel !== this.#store.espnowChannel) {
+      this.#powerTest.stop("the channel changed");
       await this.#save(this.#store.setEspnowChannel(channel));
       this.#log(`ESP-NOW channel set to ${channel}`);
       this.#retuneBridge();
@@ -795,6 +887,7 @@ export class SidecarApp {
       return;
     }
     if (txPower !== this.#bridgeTxPower) {
+      this.#powerTest.stop("the bridge's power was set by hand");
       this.#bridgeTxPower = txPower;
       this.#log(`bridge transmit power set to ${txPower}`);
       const mac = this.#store.bridgeMac;
@@ -850,6 +943,7 @@ export class SidecarApp {
       legacyLights,
       unseenLights,
       scanner: this.#wifiScanner(),
+      powerTest: this.#store.powerTest,
     };
   }
 
@@ -1008,6 +1102,7 @@ export class SidecarApp {
         bridge: mac === this.#store.bridgeMac && this.#bridgeConfirmed.has(mac),
         // The channel the device has stored, as its live STATUS reports it (cabled only).
         espnowChannel: status?.channel ?? null,
+        link: linkState(online ? this.#links.isWeak(mac) : null),
       });
     }
     return records;

@@ -19,6 +19,7 @@
 		scanWifi(): void;
 		setChannel(channel: number): void;
 		setTxPower(txPower: BridgeTxPower): void;
+		setPowerTest(enabled: boolean): void;
 	}
 </script>
 
@@ -37,6 +38,7 @@
 	import { ESPNOW_CHANNEL_MAX, ESPNOW_CHANNEL_MIN, supportsChannelSelection } from "$protocol";
 	import { shortMac } from "$lib/boardState";
 	import { Button } from "$lib/components/ui/button";
+	import { Switch } from "$lib/components/ui/switch";
 	import * as Select from "$lib/components/ui/select";
 
 	let {
@@ -48,6 +50,7 @@
 		channel = $bindable(),
 		txPower = $bindable(),
 		onscan,
+		onpowertest,
 	}: {
 		/** The engine's ESP-NOW settings (the snapshot's `espnow`). */
 		settings: EspNowSettings;
@@ -64,6 +67,8 @@
 		/** Draft bridge transmit power (committed by the panel's Save). */
 		txPower: BridgeTxPower;
 		onscan: () => void;
+		/** Applied at once, not on Save: turning it off is for the middle of a show. */
+		onpowertest: (enabled: boolean) => void;
 	} = $props();
 
 	const CHANNELS = Array.from(
@@ -306,6 +311,23 @@
 				</Select.Content>
 			</Select.Root>
 		</div>
+
+		<!-- The power test: only a rig whose state file mentions it sees this row -->
+		{#if settings.powerTest !== null}
+			<div class="row">
+				<div class="label-col">
+					<span class="lbl">Radio power test</span>
+					<span class="hint">
+						When a light's signal is weak, tries full and reduced power in turn and logs which loses
+						less. Nothing is changed for good. Takes effect at once.
+					</span>
+				</div>
+				<Switch
+					bind:checked={() => settings.powerTest === true, (on) => onpowertest(on)}
+					aria-label="Radio power test"
+				/>
+			</div>
+		{/if}
 	</div>
 </section>
 

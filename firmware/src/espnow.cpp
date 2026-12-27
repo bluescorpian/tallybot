@@ -124,11 +124,13 @@ bool tune(uint8_t channel, bool quiet = false) {
 }
 
 // ── Bridge diagnostics ────────────────────────────────────────────────────────────
-// Per-window counters the bridge summarises once a second, to tell apart why a light drops to
-// "lost the bridge": the host stopped sending (relayIn 0), the target wasn't a peer (noPeer), the
-// send queue filled (noMem), or the radio lost frames (ackFail). The send callback runs in the
-// WiFi task, so the counters it bumps are atomics and it never logs; the loop swaps them to 0.
+// Two reports. Every second, BRIDGE_STATS gives the host each light's acked and failed sends. Once a
+// minute, or at once when a send is refused, a log line sums the counters below, to tell apart why a
+// light drops to "lost the bridge": the host stopped sending (relayIn 0), the target wasn't a peer
+// (noPeer), the send queue filled (noMem), or the radio lost frames (ackFail). The send callback runs
+// in the WiFi task, so the counters it bumps are atomics and it never logs; the loop swaps them to 0.
 constexpr unsigned long kBridgeStatsMs = 1000;
+constexpr unsigned long kBridgeLogMs = 60000;
 std::atomic<uint32_t> g_relayIn{0};    // RELAYs received from the host
 std::atomic<uint32_t> g_noPeer{0};     // RELAYs dropped: target isn't a registered peer
 std::atomic<uint32_t> g_peerFull{0};   // TALLY_FINDs dropped: the peer table is full (that light never links)
@@ -140,17 +142,51 @@ std::atomic<uint32_t> g_txOther{0};    // any other error; the last one's code i
 std::atomic<int32_t> g_txOtherCode{0};
 std::atomic<uint32_t> g_ackOk{0};      // send callback: the peer MAC-ACKed
 std::atomic<uint32_t> g_ackFail{0};    // send callback: no MAC ACK after retries (radio loss)
-volatile uint8_t g_ackFailMac[6];      // the last target that missed an ACK (best effort)
 unsigned long g_lastBridgeStats = 0;
+unsigned long g_lastBridgeLog = 0;
+
+// One slot per light the bridge has as a peer. The loop fills a slot, then publishes it by raising
+// g_lightCount, so the callback only ever reads finished MACs. Slots are kept until the next bridge
+// stint, as the peers are.
+struct LightCounters {
+  uint8_t mac[6];
+  std::atomic<uint32_t> acked{0};
+  std::atomic<uint32_t> failed{0};
+};
+LightCounters g_lights[ESPNOW_MAX_LIGHTS];
+std::atomic<size_t> g_lightCount{0};
+
+// The light role's own sends to its bridge, from boot (LinkStats).
+std::atomic<uint32_t> g_upAcked{0};
+std::atomic<uint32_t> g_upFailed{0};
+
+LightCounters* countersFor(const uint8_t* mac) {
+  size_t n = g_lightCount.load(std::memory_order_acquire);
+  for (size_t i = 0; i < n; i++)
+    if (memcmp(g_lights[i].mac, mac, 6) == 0) return &g_lights[i];
+  return nullptr;
+}
+
+void trackLight(const uint8_t* mac) {
+  size_t n = g_lightCount.load(std::memory_order_relaxed);
+  if (n == ESPNOW_MAX_LIGHTS || countersFor(mac)) return;
+  memcpy(g_lights[n].mac, mac, 6);
+  g_lights[n].acked.store(0, std::memory_order_relaxed);
+  g_lights[n].failed.store(0, std::memory_order_relaxed);
+  g_lightCount.store(n + 1, std::memory_order_release);
+}
 
 void sendCb(const uint8_t* mac, esp_now_send_status_t status) {
-  if (status == ESP_NOW_SEND_SUCCESS) {
-    g_ackOk.fetch_add(1, std::memory_order_relaxed);
+  bool ok = status == ESP_NOW_SEND_SUCCESS;
+  // A broadcast has no ACK and always reports success, so it says nothing about any link.
+  if (!mac || memcmp(mac, kBroadcast, 6) == 0) return;
+  if (g_role == Role::LIGHT) {
+    (ok ? g_upAcked : g_upFailed).fetch_add(1, std::memory_order_relaxed);
     return;
   }
-  g_ackFail.fetch_add(1, std::memory_order_relaxed);
-  if (mac)
-    for (int i = 0; i < 6; i++) g_ackFailMac[i] = mac[i];
+  (ok ? g_ackOk : g_ackFail).fetch_add(1, std::memory_order_relaxed);
+  if (LightCounters* light = countersFor(mac))
+    (ok ? light->acked : light->failed).fetch_add(1, std::memory_order_relaxed);
 }
 
 void countSendResult(esp_err_t err) {
@@ -168,31 +204,50 @@ void countSendResult(esp_err_t err) {
 
 uint32_t take(std::atomic<uint32_t>& counter) { return counter.exchange(0, std::memory_order_relaxed); }
 
-// One line per window, zeros included: a window with no RELAYs in is itself the signal.
-void logBridgeStats() {
+// Sent with a count of 0 too: it tells the host the bridge is relaying and has no lights yet.
+void sendBridgeStats() {
+  uint8_t out[2 + ESPNOW_MAX_LIGHTS * 10];
+  size_t count = g_lightCount.load(std::memory_order_relaxed);
+  size_t n = 0;
+  out[n++] = MSG_BRIDGE_STATS;
+  out[n++] = (uint8_t)count;
+  for (size_t i = 0; i < count; i++) {
+    memcpy(&out[n], g_lights[i].mac, 6);
+    n += 6;
+    n += putU16(&out[n], take(g_lights[i].acked));
+    n += putU16(&out[n], take(g_lights[i].failed));
+  }
+  usb::send(out, n);
+}
+
+// True when a send never reached the air: the bridge itself is failing, not the radio path.
+bool sendsRefused() {
+  return g_peerFull || g_txNoMem || g_txNotFound || g_txIfErr || g_txOther;
+}
+
+// Zeros included: a minute with no RELAYs in is itself the signal.
+void logBridgeStats(unsigned long windowMs) {
   uint32_t in = take(g_relayIn), noPeer = take(g_noPeer), peerFull = take(g_peerFull), ok = take(g_txOk),
            noMem = take(g_txNoMem), notFound = take(g_txNotFound), ifErr = take(g_txIfErr),
            other = take(g_txOther), ackOk = take(g_ackOk), ackFail = take(g_ackFail);
-  bool trouble = noPeer || peerFull || noMem || notFound || ifErr || other || ackFail;
-  char lastFail[40] = "";
-  if (ackFail)
-    snprintf(lastFail, sizeof(lastFail), " last_ack_fail=%02x:%02x:%02x:%02x:%02x:%02x", g_ackFailMac[0],
-             g_ackFailMac[1], g_ackFailMac[2], g_ackFailMac[3], g_ackFailMac[4], g_ackFailMac[5]);
+  bool trouble = peerFull || noMem || notFound || ifErr || other;
   char otherCode[24] = "";
   if (other) snprintf(otherCode, sizeof(otherCode), " (last 0x%lx)", (long)g_txOtherCode.load());
   TLOG(trouble ? LOG_LEVEL_WARN : LOG_LEVEL_INFO,
-       "bridge 1s: relay_in=%lu no_peer=%lu peer_full=%lu tx_ok=%lu no_mem=%lu not_found=%lu if_err=%lu "
-       "other=%lu%s ack_ok=%lu ack_fail=%lu%s\n",
-       (unsigned long)in, (unsigned long)noPeer, (unsigned long)peerFull, (unsigned long)ok, (unsigned long)noMem,
+       "bridge %lus: relay_in=%lu no_peer=%lu peer_full=%lu tx_ok=%lu no_mem=%lu not_found=%lu if_err=%lu "
+       "other=%lu%s ack_ok=%lu ack_fail=%lu\n",
+       windowMs / 1000, (unsigned long)in, (unsigned long)noPeer, (unsigned long)peerFull, (unsigned long)ok, (unsigned long)noMem,
        (unsigned long)notFound, (unsigned long)ifErr, (unsigned long)other, otherCode,
-       (unsigned long)ackOk, (unsigned long)ackFail, lastFail);
+       (unsigned long)ackOk, (unsigned long)ackFail);
 }
 
 void resetBridgeStats(unsigned long now) {
   for (auto* c : {&g_relayIn, &g_noPeer, &g_peerFull, &g_txOk, &g_txNoMem, &g_txNotFound, &g_txIfErr, &g_txOther,
                   &g_ackOk, &g_ackFail})
     c->store(0, std::memory_order_relaxed);
+  g_lightCount.store(0, std::memory_order_release);
   g_lastBridgeStats = now;
+  g_lastBridgeLog = now;
 }
 
 // ── Light role state ───────────────────────────────────────────────────────────
@@ -211,7 +266,9 @@ unsigned long g_lastBroadcast = 0;
 unsigned long g_lastHello = 0;
 unsigned long g_lastHeartbeat = 0;
 unsigned long g_lastRx = 0;   // the last frame from the bridge; across an outage, its start
-uint32_t g_linkTimeouts = 0;  // link timeouts since boot, reported with each relink
+uint32_t g_linkTimeouts = 0;  // link timeouts since boot, reported with each relink and LINK_STATS
+uint32_t g_colorsReceived = 0;  // SET_COLORs from the bridge since boot (LinkStats)
+unsigned long g_lastLinkStats = 0;
 bool g_inOutage = false;      // a link timed out and hasn't been restored yet (a relink reports it)
 bool g_radioFailed = false;   // the light's radio didn't come up; retried every kRadioRetryMs
 unsigned long g_lastRadioTry = 0;
@@ -229,8 +286,10 @@ bool g_sweeping = false;                 // mid-sweep: the radio is off the home
 uint8_t g_sweepChannel = 0;              // the channel being listened on, while g_sweeping
 unsigned long g_huntPhaseStart = 0;      // the current dwell's start, or the home interval's
 
-// Bridge transmit power last requested by SET_BRIDGE, in quarter-dBm.
-uint8_t g_bridgeTxPower = BRIDGE_TX_POWER_FULL;
+// The radio's transmit power as last applied, in quarter-dBm: a bridge's from SET_BRIDGE, a light's
+// from SET_TX_POWER. Full whenever a role starts (radioUp).
+uint8_t g_txPower = BRIDGE_TX_POWER_FULL;
+unsigned long g_txPowerLeasedAt = 0;  // light: when the last SET_TX_POWER arrived
 
 // ── Bridge channel move and beacon ─────────────────────────────────────────────
 // A SET_BRIDGE that moves a running bridge to another channel doesn't retune at once: the bridge
@@ -268,18 +327,19 @@ bool radioUp() {
     esp_now_deinit();
     return false;
   }
+  g_txPower = BRIDGE_TX_POWER_FULL;  // espnowRadioUp set it
   return true;
 }
 
 // Set the radio's max transmit power and log what it reports back: the driver rounds a request
 // to a step it supports (esp_wifi.h, esp_wifi_set_max_tx_power), so the read-back is the truth.
-// On a refusal the radio keeps its previous power and so does g_bridgeTxPower.
+// On a refusal the radio keeps its previous power and so does g_txPower.
 void applyTxPower(uint8_t requested) {
   esp_err_t err = esp_wifi_set_max_tx_power((int8_t)requested);
   if (err != ESP_OK)
     TLOG(LOG_LEVEL_WARN, "TX power %u refused: 0x%x\n", requested, (unsigned)err);
   else
-    g_bridgeTxPower = requested;
+    g_txPower = requested;
   int8_t applied = 0;
   if (esp_wifi_get_max_tx_power(&applied) == ESP_OK)
     TLOG(LOG_LEVEL_INFO, "TX power: requested %u, radio reports %d (quarter-dBm: %d.%02d dBm)\n", requested,
@@ -300,6 +360,8 @@ void unlink(unsigned long now) {
   g_unlinkedSince = now;
   g_hunting = false;
   g_sweeping = false;
+  // Search at full power: a lost light must not stay turned down.
+  if (g_txPower != BRIDGE_TX_POWER_FULL) applyTxPower(BRIDGE_TX_POWER_FULL);
   if (g_everHadBridge)
     ind::lostServer();  // steady blue — we lost the bridge (docs/led.md state 10)
   else
@@ -508,6 +570,16 @@ void espnow::startLight() {
   TLOG(LOG_LEVEL_INFO, "ESP-NOW light: searching for a bridge\n");
 }
 
+void espnow::setLightTxPower(uint8_t txPower) {
+  if (g_role != Role::LIGHT || g_radioFailed) return;
+  if (txPower > BRIDGE_TX_POWER_FULL) {
+    TLOG(LOG_LEVEL_WARN, "SET_TX_POWER ignored: %u is above full (%u)\n", txPower, BRIDGE_TX_POWER_FULL);
+    return;
+  }
+  g_txPowerLeasedAt = millis();
+  if (txPower != g_txPower) applyTxPower(txPower);
+}
+
 void espnow::stopLight() {
   if (g_role != Role::LIGHT) return;
   if (!g_radioFailed) radioDown();
@@ -573,6 +645,7 @@ void espnow::loopLight(unsigned long now) {
     }
     g_lastRx = now;
     g_gotFrame = true;
+    if (decoded && msg.kind == ServerMessage::SET_COLOR) g_colorsReceived++;
     if (decoded && g_handler) g_handler(msg);
   }
 
@@ -617,6 +690,18 @@ void espnow::loopLight(unsigned long now) {
     return;
   }
 
+  // millis(): setLightTxPower stamps the lease while draining, maybe after `now`.
+  if (g_txPower != BRIDGE_TX_POWER_FULL && millis() - g_txPowerLeasedAt >= TX_POWER_LEASE_MS)
+    applyTxPower(BRIDGE_TX_POWER_FULL);
+
+  if (now - g_lastLinkStats >= LINK_STATS_INTERVAL_MS) {
+    g_lastLinkStats = now;
+    LinkStats stats = {g_colorsReceived, g_upAcked.load(std::memory_order_relaxed),
+                       g_upFailed.load(std::memory_order_relaxed), g_linkTimeouts, g_txPower};
+    uint8_t out[16];
+    sendRaw(g_bridge, out, encodeLinkStatsPayload(out, stats));
+  }
+
   if (now - g_lastHeartbeat >= HEARTBEAT_INTERVAL_MS) {
     g_lastHeartbeat = now;
     uint8_t hb[1] = {MSG_HEARTBEAT};  // raw payload per datagram — no length prefix, no COBS
@@ -655,7 +740,7 @@ void espnow::enterBridge(uint8_t channel, uint8_t txPower) {
       g_lastAnnounce = millis() - MOVE_ANNOUNCE_MS;  // the first goes on the next tick
       TLOG(LOG_LEVEL_INFO, "Bridge moving to channel %u; announcing it on %u first\n", channel, g_channel);
     }
-    if (txPower != g_bridgeTxPower) applyTxPower(txPower);
+    if (txPower != g_txPower) applyTxPower(txPower);
     return;
   }
   if (g_role == Role::LIGHT) radioDown();  // a cabled ESPNOW light becomes a bridge — rebuild fresh
@@ -669,21 +754,19 @@ void espnow::enterBridge(uint8_t channel, uint8_t txPower) {
     TLOG(LOG_LEVEL_ERROR, "Bridge mode failed: radio didn't come up on channel %u\n", channel);
     return;
   }
-  resetBridgeStats(millis());  // the light role's sends also bumped the counters
+  resetBridgeStats(millis());
   g_moveTo = 0;
   g_retuned = false;
   g_lastBeacon = millis() - DISCOVERY_INTERVAL_MS;  // beacon on the first tick
   g_role = Role::BRIDGE;
   TLOG(LOG_LEVEL_INFO, "Bridge mode on (channel %u)\n", channel);
-  g_bridgeTxPower = BRIDGE_TX_POWER_FULL;  // radioUp brought the radio up at full power
-  applyTxPower(txPower);
+  applyTxPower(txPower);  // even when full, for the log line with the radio's read-back
 }
 
 void espnow::exitBridge() {
   if (g_role != Role::BRIDGE) return;
   // Full power again before anything else uses the radio: a reduced cap is for this bridge stint only.
-  if (g_bridgeTxPower != BRIDGE_TX_POWER_FULL) applyTxPower(BRIDGE_TX_POWER_FULL);
-  g_bridgeTxPower = BRIDGE_TX_POWER_FULL;
+  if (g_txPower != BRIDGE_TX_POWER_FULL) applyTxPower(BRIDGE_TX_POWER_FULL);
   g_moveTo = 0;  // a move still announcing is abandoned with the role
   radioDown();
   g_role = Role::NONE;
@@ -724,11 +807,15 @@ bool espnow::repinBridge(bool lastTry) {
 
 // The bridge drains the ring, answers discovery, beacons and carries out a channel move; liveness
 // is the sidecar's job (the spec's "the bridge tracks nothing about liveness"). `now` only paces
-// the once-a-second diagnostics summary.
+// the stats.
 void espnow::loopBridge(unsigned long now) {
   if (now - g_lastBridgeStats >= kBridgeStatsMs) {
     g_lastBridgeStats = now;
-    logBridgeStats();
+    sendBridgeStats();
+    if (now - g_lastBridgeLog >= kBridgeLogMs || sendsRefused()) {
+      logBridgeStats(now - g_lastBridgeLog);
+      g_lastBridgeLog = now;
+    }
   }
   serviceMove();
   if (g_role != Role::BRIDGE) return;  // the move's retune failed, and bridge mode was left
@@ -738,9 +825,10 @@ void espnow::loopBridge(unsigned long now) {
   while (dequeue(&f)) {
     if (isDiscovery(f.data, f.len, DISCOVERY_REQUEST)) {  // a light is hunting — adopt + answer
       if (!addPeer(f.src)) {  // table full (ESP-NOW caps at 20) — no eviction in v1.3
-        g_peerFull.fetch_add(1, std::memory_order_relaxed);  // reported in the 1 s stats line
+        g_peerFull.fetch_add(1, std::memory_order_relaxed);  // reported in the stats line
         continue;
       }
+      trackLight(f.src);
       // The channel lets a light that heard this from an overlapping neighbour tune to ours before
       // it links; mid-move it names the channel the bridge is about to be on.
       sendHere(f.src, g_moveTo ? g_moveTo : g_channel);

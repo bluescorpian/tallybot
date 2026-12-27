@@ -34,6 +34,7 @@ import {
   logLevelName,
   relayPayload,
   setColorPayload,
+  setTxPowerPayload,
 } from "./protocol.ts";
 import type { UsbTransport } from "./usb-transport.ts";
 
@@ -48,6 +49,9 @@ const EXPIRY_SWEEP_MS = 1_000;
  * a spell put the light blue for 5 s or more. Past this, the light is taken to be off.
  */
 export const ESPNOW_SILENCE_TIMEOUT_MS = 5 * 60_000;
+
+/** A silence this long is logged when it ends: three heartbeats, so more than a stray lost one. */
+const SILENCE_WORTH_LOGGING_MS = 30_000;
 
 export interface EspNowTransportOptions {
   /** Per-light silence tolerated before it's dropped (default {@link ESPNOW_SILENCE_TIMEOUT_MS}). */
@@ -155,6 +159,12 @@ export class EspNowTransport extends EventEmitter {
     return true;
   }
 
+  /** Set one light's transmit power for the next {@link TX_POWER_LEASE_MS}. False when no bridge is online. */
+  sendTxPower(mac: string, txPower: number): boolean {
+    if (this.#bridgeMac === null) return false;
+    return this.#usb.sendBridgeRelay(this.#bridgeMac, relayPayload(mac, setTxPowerPayload(txPower)));
+  }
+
   #sendFailed(mac: string, reason: SendFailure): false {
     if (this.#sendOutage?.reason === reason) {
       this.#sendOutage.failed++;
@@ -182,6 +192,7 @@ export class EspNowTransport extends EventEmitter {
     // The srcMac from the bridge's receive callback is the device identity (HEARTBEAT carries no
     // MAC), so we key off it rather than the inner payload — exactly the envelope's reason to exist.
     if (message.kind === "hello") {
+      this.#heard(srcMac); // logs a silence the HELLO ends, before the entry is replaced
       this.#unknownHeartbeats.delete(srcMac); // known now; a later orphan HEARTBEAT is news again
       this.#lights.set(srcMac, { version: message.version, lastSeen: this.#now() });
       // Re-announce on every HELLO (including a re-link), matching the TCP server — the
@@ -190,26 +201,34 @@ export class EspNowTransport extends EventEmitter {
     } else if (message.kind === "heartbeat") {
       // Only refresh liveness for a light we already know — a stray HEARTBEAT before HELLO can't
       // identify a version, so we wait for the HELLO that the firmware always sends first.
-      const light = this.#lights.get(srcMac);
-      if (light) light.lastSeen = this.#now();
-      else if (!this.#unknownHeartbeats.has(srcMac)) {
+      if (this.#heard(srcMac)) return;
+      if (!this.#unknownHeartbeats.has(srcMac)) {
         this.#unknownHeartbeats.add(srcMac);
         this.#log(srcMac, "warn", `ESP-NOW HEARTBEAT from unknown light ${srcMac} (no HELLO seen); ignoring it`);
       }
     } else if (message.kind === "firmware") {
-      const light = this.#lights.get(srcMac);
-      if (light) {
-        light.lastSeen = this.#now();
-        this.emit("firmware", { mac: srcMac, version: message.version });
-      }
+      if (this.#heard(srcMac)) this.emit("firmware", { mac: srcMac, version: message.version });
+    } else if (message.kind === "linkStats") {
+      const { kind: _, ...stats } = message;
+      if (this.#heard(srcMac)) this.emit("linkStats", { mac: srcMac, stats });
     } else if (message.kind === "log") {
       // A light's own LOG line (its relink gap report), relayed up by the bridge. Like any valid
       // frame on TCP it proves a known light alive; an unknown one's line is still worth surfacing.
-      const light = this.#lights.get(srcMac);
-      if (light) light.lastSeen = this.#now();
+      this.#heard(srcMac);
       this.#log(srcMac, logLevelName(message.level), message.text);
     }
     // STATUS never rides ESP-NOW (USB-only); anything else is ignored.
+  }
+
+  /** A frame from `mac` arrived: refresh its liveness. False for a light we don't hold. */
+  #heard(mac: string): boolean {
+    const light = this.#lights.get(mac);
+    if (!light) return false;
+    const now = this.#now();
+    const silent = now - light.lastSeen;
+    if (silent >= SILENCE_WORTH_LOGGING_MS) this.#log(mac, "info", `ESP-NOW light ${mac} heard again after ${seconds(silent)} of silence`);
+    light.lastSeen = now;
+    return true;
   }
 
   /** Drop every relayed light (the bridge went away). */

@@ -15,7 +15,7 @@ const EMPTY_STATE: AppState = {
 	devices: [],
 	programGate: { active: false, source: null },
 	faults: [],
-	espnow: { channel: ESPNOW_CHANNEL, bridgeTxPower: "full", legacyLights: [], unseenLights: [], scanner: null },
+	espnow: { channel: ESPNOW_CHANNEL, bridgeTxPower: "full", legacyLights: [], unseenLights: [], scanner: null, powerTest: null },
 };
 
 export class LiveBackend implements Backend {
@@ -97,6 +97,9 @@ export class LiveBackend implements Backend {
 	}
 	setBridgeTxPower(txPower: BridgeTxPower) {
 		sidecar.setBridgeTxPower(txPower);
+	}
+	setPowerTest(enabled: boolean) {
+		sidecar.setPowerTest(enabled);
 	}
 	scanWifi() {
 		sidecar.scanWifi();

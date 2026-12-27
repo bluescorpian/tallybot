@@ -16,7 +16,7 @@
  * `DeviceServerPort` once a transport adds events of its own (USB's `status`, TCP's `listening`).
  */
 
-import { type LogLevelName, type UnsupportedReason, deviceCompatibility } from "./protocol.ts";
+import { type LightTally, type LinkStats, type LogLevelName, type UnsupportedReason, deviceCompatibility } from "./protocol.ts";
 
 export interface DeviceTransportEvents {
   /** A device said HELLO (also on a reconnect, so the orchestrator re-pushes its colour). */
@@ -29,6 +29,10 @@ export interface DeviceTransportEvents {
    * does). Emitted only for a device the transport currently holds.
    */
   firmware: [info: { mac: string; version: string }];
+  /** An ESP-NOW light's own counters for its link. Emitted only for a light the transport holds. */
+  linkStats: [info: { mac: string; stats: LinkStats }];
+  /** A cabled bridge's sends to each of its lights over the last second. */
+  bridgeStats: [info: { bridgeMac: string; lights: LightTally[] }];
   /** Device-keyed diagnostic lines: a device's own LOG frames, or a transport's notes on a device. */
   log: [entry: { mac: string; level: LogLevelName; text: string }];
   error: [err: Error];

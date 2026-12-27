@@ -442,6 +442,7 @@
 					{savedChannel}
 					bind:channel
 					bind:txPower
+					onpowertest={(enabled) => espnow.setPowerTest(enabled)}
 					onscan={espnow.scanWifi}
 				/>
 			{/if}

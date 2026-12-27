@@ -102,6 +102,7 @@
 		scanWifi: () => backend.scanWifi(),
 		setChannel: (channel) => backend.setEspNowChannel(channel),
 		setTxPower: (txPower) => backend.setBridgeTxPower(txPower),
+		setPowerTest: (enabled) => backend.setPowerTest(enabled),
 	};
 
 	// While an install runs, anything that restarts the engine is refused, since that would cut

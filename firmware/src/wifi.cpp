@@ -169,7 +169,13 @@ void setCountry() {
   c.max_tx_power = 84;  // 21 dBm in 0.25dBm units — don't constrain (we run full power)
   c.policy = WIFI_COUNTRY_POLICY_MANUAL;
   esp_err_t err = esp_wifi_set_country(&c);
-  if (err != ESP_OK) TLOG(LOG_LEVEL_WARN, "esp_wifi_set_country failed: 0x%x (channels 12-13 may be off)\n", (unsigned)err);
+  if (err == ESP_OK) return;
+  // Boards in the field refuse this with ESP_ERR_INVALID_ARG on every start. What matters is the range
+  // the radio has: the SDK's default country already allows 1–13 (esp_wifi.h, esp_wifi_set_country).
+  wifi_country_t now = {};
+  if (esp_wifi_get_country(&now) == ESP_OK && now.schan == 1 && now.nchan >= 13) return;
+  TLOG(LOG_LEVEL_WARN, "esp_wifi_set_country failed: 0x%x; the radio allows channels %u-%u\n", (unsigned)err,
+       now.schan, now.schan + now.nchan - 1);
 }
 }  // namespace
 

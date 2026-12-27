@@ -58,6 +58,8 @@ export interface BoardLight {
 	 * mismatch is flagged in its menu. Null for any other device, or one too old to report it.
 	 */
 	espnowChannel: { stored: number; rig: number } | null;
+	/** An ESP-NOW light losing enough of its bridge's frames that colours may arrive late. */
+	weakLink: boolean;
 	/**
 	 * The light's firmware is older than the firmware this app ships, so its menu offers an
 	 * update. Decided by `firmwareOutdated` in `$lib/flasher/flasher.ts` from the device's

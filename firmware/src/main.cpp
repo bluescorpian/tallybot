@@ -133,7 +133,7 @@ void checkBootButton(unsigned long now) {
     scan::abort();           // the portal takes the radio (and runs its own scan)
     control::runDeferred();  // commands the host sent before the hold apply before it, as they arrived
     if (espnow::bridgeActive()) {
-      // WARN: the host relies on this bridge, and it doesn't re-assert it until a reconnect.
+      // WARN: the host relies on this bridge, and only gets it back once this portal closes.
       TLOG(LOG_LEVEL_WARN, "Leaving bridge mode: BOOT held for WiFi setup\n");
       espnow::exitBridge();
     }

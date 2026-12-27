@@ -65,6 +65,13 @@ export const DeviceMessageType = {
    * Firmware that predates it never sends one.
    */
   FIRMWARE: 0x07,
+  /** An ESP-NOW light's own counters for its link, relayed up by the bridge (v5). See {@link LinkStats}. */
+  LINK_STATS: 0x08,
+  /**
+   * `[type][count]` then `count` × `[mac×6][acked:u16][failed:u16]` — a bridge's unicast sends per
+   * light since the last one, once a second (USB, v5).
+   */
+  BRIDGE_STATS: 0x09,
 } as const;
 
 /** Server → device (a.k.a. host → device) message types. */
@@ -89,6 +96,11 @@ export const ServerMessageType = {
    * bridge mode. Runtime-only; never persisted (USB).
    */
   SET_BRIDGE: 0x08,
+  /**
+   * `[type][txPower]` — an ESP-NOW light transmits at `txPower` quarter-dBm for the next
+   * {@link TX_POWER_LEASE_MS}, then returns to full (inside a RELAY, v5).
+   */
+  SET_TX_POWER: 0x09,
 } as const;
 
 // ── Shared field enums (used inside the payloads above) ──────────────────────
@@ -152,14 +164,20 @@ export const CHANNEL_HUNT_AFTER_MS = 30_000;
 export const CHANNEL_DWELL_MS = 150;
 
 /**
- * The bridge's ESP-NOW transmit power, in esp_wifi's quarter-dBm units, as SET_BRIDGE's optional
- * `txPower` byte carries it (v4). FULL is what a bridge uses when the byte is absent; the radio
- * rounds 78 down to 72, so it is really 18 dBm. REDUCED is 8.5 dBm exactly.
+ * ESP-NOW transmit power, in esp_wifi's quarter-dBm units, as SET_BRIDGE's optional `txPower` byte
+ * (v4) and SET_TX_POWER (v5) carry it. FULL (19.5 dBm) is what a radio uses until told otherwise;
+ * REDUCED is 8.5 dBm.
  */
 export const BRIDGE_TX_POWER = {
   FULL: 78,
   REDUCED: 34,
 } as const;
+
+/**
+ * How long a light holds a SET_TX_POWER (firmware, v5). The host repeats it every second, so a host
+ * that stops can't leave a light turned down.
+ */
+export const TX_POWER_LEASE_MS = 10_000;
 
 /** WiFi join progress, streamed in STATUS so the wizard confirms a join before unplug. */
 export const WifiState = {
@@ -197,10 +215,12 @@ export const PROTOCOL_VERSION = {
    * for ESP-NOW: a v3 HELLO means the firmware understands SET_TRANSPORT(ESPNOW),
    * SET_BRIDGE, RELAY (both directions), and emits the STATUS [channel][bridging] bytes, then 3 → 4
    * for channel selection: a v4 HELLO means an ESP-NOW light hunts channels for its bridge, the
-   * device answers SCAN_WIFI, and a bridge honours SET_BRIDGE's txPower byte. The app only sends
-   * each generation's frames to devices reporting at least that version.
+   * device answers SCAN_WIFI, and a bridge honours SET_BRIDGE's txPower byte, then 4 → 5 for link
+   * measurement: a v5 bridge sends BRIDGE_STATS, a v5 ESP-NOW light sends LINK_STATS and honours
+   * SET_TX_POWER. The app only sends each generation's frames to devices reporting at least that
+   * version.
    */
-  CURRENT: 4,
+  CURRENT: 5,
   /** The oldest device version the server still handles; below this it warns. */
   MIN_SUPPORTED: 1,
   /**
@@ -214,6 +234,8 @@ export const PROTOCOL_VERSION = {
    * SET_BRIDGE outright, so it must never be sent one.
    */
   CHANNEL_SELECTION: 4,
+  /** The first version whose lights accept SET_TX_POWER, and that reports link statistics. */
+  LINK_STATS: 5,
 } as const;
 
 /**
@@ -244,6 +266,11 @@ export function supportsEspNow(version: number): boolean {
  */
 export function supportsChannelSelection(version: number): boolean {
   return version >= PROTOCOL_VERSION.CHANNEL_SELECTION;
+}
+
+/** True when a light at this protocol version accepts SET_TX_POWER. */
+export function supportsTxPower(version: number): boolean {
+  return version >= PROTOCOL_VERSION.LINK_STATS;
 }
 
 // ── Colours ──────────────────────────────────────────────────────────────────
@@ -471,6 +498,12 @@ export function scanWifiPayload(): Uint8Array {
   return Uint8Array.of(ServerMessageType.SCAN_WIFI);
 }
 
+/** SET_TX_POWER payload: `[type][txPower]` — wrap it in {@link relayPayload} for one ESP-NOW light. */
+export function setTxPowerPayload(txPower: number): Uint8Array {
+  assertByte("txPower", txPower);
+  return Uint8Array.of(ServerMessageType.SET_TX_POWER, txPower);
+}
+
 // ── Device → server decoder ────────────────────────────────────────────────────
 
 /** A device's HELLO, sent on every (re)connect. */
@@ -564,6 +597,40 @@ export interface RelayedMessage {
   inner: Uint8Array;
 }
 
+/**
+ * What an ESP-NOW light knows about its link:
+ * `[type][colorsReceived:u32][acked:u32][failed:u32][linkTimeouts:u16][txPower]`, big-endian. The
+ * counters run from the light's boot, so a lost report costs nothing; one that went down is a reboot.
+ */
+export interface LinkStats {
+  /** SET_COLORs that reached it. */
+  colorsReceived: number;
+  /** Its own sends to the bridge, by whether the bridge acknowledged them. */
+  acked: number;
+  failed: number;
+  /** Times it heard nothing for {@link HOST_SILENCE_TIMEOUT_MS} and showed that it lost the bridge. */
+  linkTimeouts: number;
+  /** Quarter-dBm it is transmitting at. */
+  txPower: number;
+}
+
+export interface LinkStatsMessage extends LinkStats {
+  kind: "linkStats";
+}
+
+/** One light's share of a BRIDGE_STATS: the bridge's sends to it, by whether it acknowledged them. */
+export interface LightTally {
+  mac: string;
+  acked: number;
+  failed: number;
+}
+
+export interface BridgeStatsMessage {
+  kind: "bridgeStats";
+  /** Every light the bridge holds. */
+  lights: LightTally[];
+}
+
 export type DeviceMessage =
   | HelloMessage
   | HeartbeatMessage
@@ -571,7 +638,9 @@ export type DeviceMessage =
   | StatusMessage
   | LogMessage
   | RelayedMessage
-  | ScanResultMessage;
+  | ScanResultMessage
+  | LinkStatsMessage
+  | BridgeStatsMessage;
 
 /**
  * Decode one unframed device→server payload (as produced by {@link FrameDecoder} on TCP,
@@ -678,6 +747,37 @@ export function decodeDeviceMessage(payload: Uint8Array): DeviceMessage {
         throw new RangeError(`FIRMWARE payload must be at least 2 bytes, got ${payload.length}`);
       }
       return { kind: "firmware", version: new TextDecoder().decode(payload.subarray(1)) };
+    }
+    case DeviceMessageType.LINK_STATS: {
+      if (payload.length !== 16) {
+        throw new RangeError(`LINK_STATS payload must be 16 bytes, got ${payload.length}`);
+      }
+      const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      return {
+        kind: "linkStats",
+        colorsReceived: view.getUint32(1),
+        acked: view.getUint32(5),
+        failed: view.getUint32(9),
+        linkTimeouts: view.getUint16(13),
+        txPower: view.getUint8(15),
+      };
+    }
+    case DeviceMessageType.BRIDGE_STATS: {
+      // [type][count] then count × [mac×6][acked:u16][failed:u16]
+      const count = payload[1];
+      if (count === undefined || payload.length !== 2 + count * 10) {
+        throw new RangeError(`BRIDGE_STATS payload of ${payload.length} bytes doesn't hold ${count ?? "its"} light(s)`);
+      }
+      const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      const lights: LightTally[] = [];
+      for (let at = 2; at < payload.length; at += 10) {
+        lights.push({
+          mac: formatMac(payload.subarray(at, at + 6)),
+          acked: view.getUint16(at + 6),
+          failed: view.getUint16(at + 8),
+        });
+      }
+      return { kind: "bridgeStats", lights };
     }
     default:
       throw new RangeError(`unknown device message type 0x${type.toString(16).padStart(2, "0")}`);

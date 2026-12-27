@@ -47,6 +47,7 @@ function provisioning(d: Device, rigChannel: number) {
 		protocolVersion: d.protocolVersion,
 		bridge: d.bridge ?? false,
 		espnowChannel: espnowLight ? { stored: d.espnowChannel!, rig: rigChannel } : null,
+		weakLink: d.link === "weak",
 		// Whether that version is out of date depends on the firmware this app bundles, which the
 		// page knows and this mapper doesn't: it applies `FlashSession.outdated` ($lib/flasher/session.svelte).
 		firmwareOutdated: false,

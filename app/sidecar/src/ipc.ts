@@ -148,12 +148,17 @@ export interface Device {
    * {@link EspNowSettings.channel} to flag a light that won't be on the rig's channel.
    */
   espnowChannel: number | null;
+  /**
+   * How an ESP-NOW light's radio link is doing: `"weak"` while it loses enough frames that colours
+   * arrive late or the light drops out. Null when nothing measures it: another transport, an offline
+   * light, or a bridge or light whose firmware predates the statistics (v5).
+   */
+  link: "ok" | "weak" | null;
 }
 
 /**
- * The bridge's ESP-NOW transmit power setting. `"full"` is the radio's maximum (18 dBm: the SDK
- * rounds the requested 19.5 down); `"reduced"` is 8.5 dBm, for boards whose antenna misbehaves at
- * full power. Only a v4 bridge honours it; an older one always transmits at full power.
+ * The bridge's ESP-NOW transmit power setting. `"full"` is the radio's maximum (19.5 dBm);
+ * `"reduced"` is 8.5 dBm, for boards whose antenna misbehaves at full power. Only a v4 bridge honours it; an older one always transmits at full power.
  */
 export type BridgeTxPower = "full" | "reduced";
 
@@ -193,6 +198,11 @@ export interface EspNowSettings {
    * {@link WifiScanEvent}'s own `scanner` is the device that actually ran a scan.
    */
   scanner: WifiScanner | null;
+  /**
+   * The unattended transmit power test (`power-test.ts`): on, off, or null when the state file
+   * doesn't mention it, in which case the UI shows nothing about it.
+   */
+  powerTest: boolean | null;
 }
 
 /**
@@ -486,6 +496,12 @@ export interface SetBridgeTxPowerCommand {
   txPower: BridgeTxPower;
 }
 
+/** Turn the transmit power test on or off; ignored while {@link EspNowSettings.powerTest} is null. */
+export interface SetPowerTestCommand {
+  type: "setPowerTest";
+  enabled: boolean;
+}
+
 export type UiCommand =
   | AssignDeviceCommand
   | UnassignDeviceCommand
@@ -500,7 +516,8 @@ export type UiCommand =
   | SetTransportCommand
   | SetBridgeCommand
   | SetEspNowChannelCommand
-  | SetBridgeTxPowerCommand;
+  | SetBridgeTxPowerCommand
+  | SetPowerTestCommand;
 
 // ── Transport (NDJSON over stdio) ───────────────────────────────────────────────
 
@@ -530,6 +547,7 @@ export const COMMAND_TYPES = [
   "setBridge",
   "setEspNowChannel",
   "setBridgeTxPower",
+  "setPowerTest",
 ] as const satisfies readonly UiCommand["type"][];
 
 const eventTypes = new Set<string>(EVENT_TYPES);

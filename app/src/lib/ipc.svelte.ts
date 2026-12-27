@@ -258,6 +258,10 @@ class SidecarStore {
 	setBridgeTxPower(txPower: BridgeTxPower): void {
 		this.#send({ type: "setBridgeTxPower", txPower });
 	}
+	/** Turn the unattended power test on or off. */
+	setPowerTest(enabled: boolean): void {
+		this.#send({ type: "setPowerTest", enabled });
+	}
 	/** Scan for access points from a cabled light, to suggest a quiet channel (answered in `wifiScan`). */
 	scanWifi(): void {
 		this.#wifiScanAsked = true;

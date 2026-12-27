@@ -48,7 +48,7 @@ export interface Sidecar {
 }
 
 /** Stands in for the ESP-NOW transport when it isn't selected: there is nothing to route. */
-const NO_ESPNOW: EspNowBridgePort = { setBridgeMac() {} };
+const NO_ESPNOW: EspNowBridgePort = { setBridgeMac() {}, sendTxPower: () => false };
 
 export function createSidecar(inputs: SidecarInputs): Sidecar {
   const selected = new Set(inputs.transports ?? ALL_TRANSPORTS);

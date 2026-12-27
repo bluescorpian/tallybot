@@ -35,9 +35,11 @@
 // SET_WIFI/SET_TRANSPORT), then 2 → 3 for ESP-NOW: a v3 HELLO means the firmware understands
 // SET_TRANSPORT(ESPNOW), SET_BRIDGE, RELAY (both directions), and emits the STATUS trailing bytes,
 // then 3 → 4 for channel selection: a v4 HELLO means an ESP-NOW light hunts channels for its
-// bridge, the device answers SCAN_WIFI, and a bridge honours SET_BRIDGE's txPower byte. The app
-// only sends each generation's frames to devices reporting at least that version.
-#define PROTOCOL_VERSION_CURRENT 4
+// bridge, the device answers SCAN_WIFI, and a bridge honours SET_BRIDGE's txPower byte, then 4 → 5
+// for link measurement: a v5 bridge sends BRIDGE_STATS, a v5 ESP-NOW light sends LINK_STATS and
+// honours SET_TX_POWER. The app only sends each generation's frames to devices reporting at least
+// that version.
+#define PROTOCOL_VERSION_CURRENT 5
 #define PROTOCOL_VERSION_MIN_SUPPORTED 1
 
 // ── Network ports ────────────────────────────────────────────────────────────
@@ -64,6 +66,11 @@
                             // own semver (FIRMWARE_VERSION), sent right after every HELLO. A new type
                             // rather than a longer HELLO: hosts that predate it skip an unknown type
                             // but reject a HELLO that isn't exactly 8 bytes.
+#define MSG_LINK_STATS 0x08  // light → bridge (ESP-NOW, v5): the light's own view of its link, see
+                             // encodeLinkStatsPayload. Relayed up like any peer frame.
+#define MSG_BRIDGE_STATS 0x09  // device → host (USB, bridge, v5): [type][count] then count ×
+                               // [mac×6][acked:u16][failed:u16] — unicast sends per light since the
+                               // last one, once a second
 #ifndef FIRMWARE_VERSION      // stamped from firmware/VERSION by inject_build_info.py; this
 #define FIRMWARE_VERSION "0.0.0"  // fallback only covers builds without that script (native tests)
 #endif
@@ -84,6 +91,9 @@
 #define MSG_SET_BRIDGE 0x08    // host → device  (USB): [type][enabled][channel] or [type][enabled][channel]
                                // [txPower] — enter/leave bridge mode on the given channel (runtime-only;
                                // channel ignored when enabled=0); txPower absent ⇒ full power
+
+#define MSG_SET_TX_POWER 0x09  // server → ESP-NOW light (inside a RELAY, v5): [type][txPower] —
+                               // transmit at txPower quarter-dBm for the next TX_POWER_LEASE_MS
 
 // ── Shared payload field enums ───────────────────────────────────────────────
 // Transport is an OPEN enum: stored as an int (NVS), a wire byte, and the IPC type —
@@ -137,6 +147,8 @@
 // never confused with a message payload.
 
 // ── ESP-NOW transport (v1.3) ─────────────────────────────────────────────────
+// The most lights a bridge can hold: ESP-NOW's 20 peers less the broadcast address.
+#define ESPNOW_MAX_LIGHTS 19
 #define ESPNOW_CHANNEL 1               // default 2.4GHz channel until a light stores another (cabled, or found by its hunt)
 // The channels the radio accepts: country ZA (wifi.cpp kCountry). A channel outside them is refused
 // on the wire (SET_TRANSPORT, SET_BRIDGE) and read from NVS as ESPNOW_CHANNEL.
@@ -144,10 +156,14 @@
 #define ESPNOW_CHANNEL_MAX 13
 inline bool isEspnowChannel(unsigned ch) { return ch >= ESPNOW_CHANNEL_MIN && ch <= ESPNOW_CHANNEL_MAX; }
 // Bridge transmit power in esp_wifi's quarter-dBm units, as SET_BRIDGE's optional txPower byte
-// carries it. FULL applies when the byte is absent and when bridge mode ends; the SDK rounds 78
-// down to 72, so it is really 18 dBm.
+// carries it, and an ESP-NOW light's as SET_TX_POWER does. FULL (19.5 dBm) applies when the byte is
+// absent, when bridge mode ends, and when a light's lease runs out.
 #define BRIDGE_TX_POWER_FULL 78
 #define BRIDGE_TX_POWER_REDUCED 34  // 8.5 dBm; the host's "Reduced" setting (protocol.ts BRIDGE_TX_POWER)
+// A light keeps a SET_TX_POWER this long after the last one, then returns to full: the host repeats
+// it every second, so a host that stops (or a light it can't reach) can't leave a light turned down.
+#define TX_POWER_LEASE_MS 10000
+#define LINK_STATS_INTERVAL_MS 2000  // how often a linked light reports its link
 
 // ── Timers ───────────────────────────────────────────────────────────────────
 #define HEARTBEAT_INTERVAL_MS 10000  // device heartbeats every 10s (docs/architecture.md)
@@ -173,7 +189,7 @@ inline bool isEspnowChannel(unsigned ch) { return ch >= ESPNOW_CHANNEL_MIN && ch
 // A decoded server → device message. SET_COLOR arrives over both transports;
 // SET_WIFI/SET_TRANSPORT/GET_STATUS/SET_BRIDGE/RELAY/SCAN_WIFI are USB-only provisioning/bridge frames.
 struct ServerMessage {
-  enum Kind { SET_COLOR, SET_WIFI, SET_TRANSPORT, GET_STATUS, SET_BRIDGE, RELAY, SCAN_WIFI, UNKNOWN } kind;
+  enum Kind { SET_COLOR, SET_WIFI, SET_TRANSPORT, GET_STATUS, SET_BRIDGE, RELAY, SCAN_WIFI, SET_TX_POWER, UNKNOWN } kind;
   uint8_t r, g, b, brightness;  // valid only when kind == SET_COLOR
   char ssid[WIFI_SSID_MAX_BYTES + 1];      // valid only when kind == SET_WIFI (+ NUL)
   char pass[WIFI_PASSWORD_MAX_BYTES + 1];  // valid only when kind == SET_WIFI (+ NUL)
@@ -182,7 +198,7 @@ struct ServerMessage {
   uint8_t channel;              // SET_TRANSPORT (if hasChannel) / SET_BRIDGE (when enabled) channel
   bool bridgeEnabled;           // valid only when kind == SET_BRIDGE
   bool hasTxPower;              // SET_BRIDGE: true iff the optional txPower byte was present
-  uint8_t txPower;              // SET_BRIDGE (if hasTxPower): quarter-dBm (BRIDGE_TX_POWER_*)
+  uint8_t txPower;              // SET_BRIDGE (if hasTxPower) / SET_TX_POWER: quarter-dBm (BRIDGE_TX_POWER_*)
   // RELAY: the bridge forwards `inner` verbatim to `targetMac` and never decodes it. `inner`
   // points into the caller's payload buffer (no copy) — the bridge sends it before the buffer
   // is reused, so a borrow is safe and keeps ServerMessage small.
@@ -311,6 +327,40 @@ inline size_t encodeFirmwarePayload(uint8_t* out, size_t maxOut, const char* ver
   return 1 + len;
 }
 
+inline size_t putU16(uint8_t* out, uint32_t v) {  // big-endian, saturating
+  if (v > 0xFFFF) v = 0xFFFF;
+  out[0] = (uint8_t)(v >> 8);
+  out[1] = (uint8_t)v;
+  return 2;
+}
+inline size_t putU32(uint8_t* out, uint32_t v) {  // big-endian
+  for (int i = 0; i < 4; i++) out[i] = (uint8_t)(v >> (24 - 8 * i));
+  return 4;
+}
+
+// What an ESP-NOW light knows about its link. The counters run from boot and are never reset, so a
+// report lost on a bad link costs nothing: the next one covers it. A count that went down is a reboot.
+struct LinkStats {
+  uint32_t colorsReceived;  // SET_COLORs from the bridge
+  uint32_t acked;           // sends to the bridge it MAC-ACKed
+  uint32_t failed;          // sends to the bridge it didn't
+  uint32_t linkTimeouts;    // times the link went HOST_SILENCE_TIMEOUT_MS without a frame
+  uint8_t txPower;          // quarter-dBm the light is transmitting at
+};
+
+// LINK_STATS payload: [type][colorsReceived:u32][acked:u32][failed:u32][linkTimeouts:u16][txPower]
+// — 16 bytes. `out` must hold ≥ 16.
+inline size_t encodeLinkStatsPayload(uint8_t* out, const LinkStats& s) {
+  size_t n = 0;
+  out[n++] = MSG_LINK_STATS;
+  n += putU32(&out[n], s.colorsReceived);
+  n += putU32(&out[n], s.acked);
+  n += putU32(&out[n], s.failed);
+  n += putU16(&out[n], s.linkTimeouts);
+  out[n++] = s.txPower;
+  return n;
+}
+
 // LOG payload: [type][level][utf8…]. Copies up to `maxOut-2` message bytes. Returns the
 // payload length written. `out` must hold ≥ 2 bytes.
 inline size_t encodeLogPayload(uint8_t* out, size_t maxOut, uint8_t level, const char* msg,
@@ -406,6 +456,11 @@ inline bool decodeServerMessage(const uint8_t* payload, size_t len, ServerMessag
     case MSG_SCAN_WIFI:  // [type] — 1 payload byte
       if (len != 1) break;
       out->kind = ServerMessage::SCAN_WIFI;
+      return true;
+    case MSG_SET_TX_POWER:  // [type][txPower] — 2 payload bytes
+      if (len != 2) break;
+      out->kind = ServerMessage::SET_TX_POWER;
+      out->txPower = payload[1];
       return true;
     case MSG_RELAY:  // [type][targetMAC×6][inner…] — ≥ 7 payload bytes; inner is borrowed, not copied
       if (len < 8) break;  // 7-byte header + at least the inner type byte

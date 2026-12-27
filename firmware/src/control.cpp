@@ -161,6 +161,9 @@ void control::dispatch(const ServerMessage& msg) {
     case ServerMessage::RELAY:
       espnow::relay(msg);  // strip header → esp_now_send(targetMAC, inner); dropped if no such peer
       break;
+    case ServerMessage::SET_TX_POWER:
+      espnow::setLightTxPower(msg.txPower);  // ignored unless this is a running ESP-NOW light
+      break;
     case ServerMessage::SCAN_WIFI:  // USB only (dispatchUsb): over TCP or inside a RELAY it's ignored
     case ServerMessage::UNKNOWN:
       break;

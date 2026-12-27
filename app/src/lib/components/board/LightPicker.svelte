@@ -41,6 +41,7 @@
 	import CircleArrowUp from "@lucide/svelte/icons/circle-arrow-up";
 	import ArrowUp from "@lucide/svelte/icons/arrow-up";
 	import ChevronRight from "@lucide/svelte/icons/chevron-right";
+	import SignalBars from "@lucide/svelte/icons/chart-no-axes-column-increasing";
 	import Radio from "@lucide/svelte/icons/radio";
 
 	interface Props {
@@ -130,6 +131,11 @@
 						><ArrowUp class="size-2.5" strokeWidth={3} /></span
 					>
 				{/if}
+				{#if light.weakLink}
+					<!-- Weak radio link, on the other corner: static like the firmware badge, and in the
+					     board's neutral ink, since amber and red already mean something on a light. -->
+					<span class="link-badge" title="Weak signal"><SignalBars class="size-2.5" strokeWidth={4} /></span>
+				{/if}
 			</button>
 		{/snippet}
 	</PopoverTrigger>
@@ -201,6 +207,19 @@
 		</div>
 
 		<div class="bg-border h-px"></div>
+
+		{#if light.weakLink}
+			<div class="flex items-center gap-2.5 px-3 py-2.5">
+				<SignalBars class="text-muted-foreground size-4 shrink-0" />
+				<span class="min-w-0 flex-1">
+					<span class="block text-sm leading-tight font-medium">Weak signal</span>
+					<span class="text-muted-foreground block text-[0.68rem] leading-tight"
+						>Colours may arrive late. Bring it closer to the bridge.</span
+					>
+				</span>
+			</div>
+			<div class="bg-border h-px"></div>
+		{/if}
 
 		{#if light.firmwareOutdated}
 			<!-- Firmware update: first under the header, since it's the one thing on this light
@@ -355,6 +374,20 @@
 		border-radius: 50%;
 		background: var(--primary);
 		color: var(--primary-foreground);
+		box-shadow: 0 0 0 2px var(--board);
+		pointer-events: none;
+	}
+	.link-badge {
+		position: absolute;
+		top: -5px;
+		left: -5px;
+		display: grid;
+		place-items: center;
+		width: 16px;
+		height: 16px;
+		border-radius: 50%;
+		background: var(--foreground);
+		color: var(--background);
 		box-shadow: 0 0 0 2px var(--board);
 		pointer-events: none;
 	}

@@ -103,6 +103,8 @@ export interface DeviceRecord {
   bridge?: boolean;
   /** The ESP-NOW channel the device's STATUS reports while cabled, or null. Optional (see above). */
   espnowChannel?: number | null;
+  /** How the light's ESP-NOW link is doing, or null when unmeasured. Optional (see above). */
+  link?: Device["link"];
 }
 
 /**
@@ -242,6 +244,7 @@ export function computeEngine(
       ssid: device.ssid ?? null,
       bridge: device.bridge ?? false,
       espnowChannel: device.espnowChannel ?? null,
+      link: device.link ?? null,
     });
     if (device.online) {
       const { color, anim } = colorFor(device, source, gate);

@@ -31,6 +31,9 @@ void startLight();              // bring the radio up on the persisted channel +
                                 // unlinked past CHANNEL_HUNT_AFTER_MS, it hunts channels 1–13 for a bridge
 void stopLight();               // tear the radio down (USB won the cable, or leaving ESP-NOW)
 void loopLight(unsigned long now);
+// Transmit at `txPower` (quarter-dBm) for TX_POWER_LEASE_MS; a link timeout or a restart ends it
+// sooner. Values above full are refused. Never persisted.
+void setLightTxPower(uint8_t txPower);
 
 // ── Bridge role (runtime, any NVS transport underneath) ────────────────────────
 // SET_BRIDGE 1: radio up on `channel` at `txPower` (quarter-dBm), suppress association, start
@@ -51,7 +54,7 @@ bool bridgeSettled(unsigned long settleMs);
 // After a WiFi scan: back on the bridge channel. True when re-pinned (or not a bridge). A refusal
 // (the driver may still be scanning) is retried by the caller; lastTry leaves bridge mode instead.
 bool repinBridge(bool lastTry);
-void loopBridge(unsigned long now);  // drain, relay up, beacon, channel move; `now` paces only the 1 s diagnostics line
+void loopBridge(unsigned long now);  // drain, relay up, beacon, channel move; `now` paces only the 1 s stats
 void relay(const ServerMessage& msg);  // RELAY from USB → esp_now_send(targetMAC, inner)
 
 }  // namespace espnow

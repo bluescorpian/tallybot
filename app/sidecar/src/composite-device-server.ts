@@ -68,6 +68,8 @@ export class CompositeDeviceServer
       member.port.on("deviceUnsupported", (info) => this.emit("deviceUnsupported", info));
       // A device fact, not a transport one: forwarded from whichever transport reported it.
       member.port.on("firmware", (info) => this.emit("firmware", info));
+      member.port.on("linkStats", (info) => this.emit("linkStats", info));
+      member.port.on("bridgeStats", (info) => this.emit("bridgeStats", info));
       member.port.on("log", (entry) => this.emit("log", entry));
       member.port.on("error", (err) => this.emit("error", err as Error));
     });

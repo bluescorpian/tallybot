@@ -9,6 +9,7 @@
 //   unreachable — a saved ATEM that never answers: the banner lands after the real delay
 //   atemmoved   — the saved ATEM doesn't answer but the engine found one at another address: the
 //                 banner whose button switches to it
+//   weaklink    — a light with a weak signal, and the hidden power test row in settings
 //   unflashed   — a blank board (no TallyBot firmware) on USB: the notice whose
 //                 "Set up as a light" opens the in-app flasher drawer
 //   outdated    — two lights on older firmware (1.0.1): A4:F2 (11:22) wired + live on Cam 1 (the
@@ -87,6 +88,7 @@ function mock(
 			| "bridge"
 			| "firmware"
 			| "espnowChannel"
+			| "link"
 		>
 	> = {},
 ): Device {
@@ -105,6 +107,7 @@ function mock(
 		rssi: opts.rssi ?? null,
 		bridge: opts.bridge ?? false,
 		espnowChannel: opts.espnowChannel ?? null,
+		link: opts.link ?? null,
 	};
 }
 
@@ -243,6 +246,7 @@ export class MockBoard implements Backend {
 	/** Settings → ESP-NOW: the rig's channel and the bridge's power, as the engine would hold them. */
 	espnowChannel = $state(ESPNOW_CHANNEL);
 	bridgeTxPower = $state<BridgeTxPower>("full");
+	#powerTest = $state<boolean | null>(null);
 	#legacyLights: string[] = [];
 	#unseenLights: string[] = [];
 	wifiScan = $state<WifiScanEvent | null>(null);
@@ -294,6 +298,11 @@ export class MockBoard implements Backend {
 			if (d.firmware.kind !== "reported") d.firmware = this.#bundledFirmware();
 		}
 		this.devices = devices;
+		if (demo === "weaklink") {
+			const light = this.devices.find((d) => d.transport !== "usb" && d.state === "assigned");
+			if (light) Object.assign(light, { transport: "espnow", link: "weak" });
+			this.#powerTest = true;
+		}
 		if (params.get("espnow") === "legacy" && demo !== "hero" && demo !== "firstrun") {
 			this.espnowChannel = 6;
 			this.#legacyLights = ["b2:5a:01:00:ee:ff"];
@@ -338,6 +347,7 @@ export class MockBoard implements Backend {
 				legacyLights: this.#legacyLights,
 				unseenLights: this.#unseenLights,
 				scanner: this.#scanner,
+				powerTest: this.#powerTest,
 			},
 		};
 	});
@@ -441,6 +451,9 @@ export class MockBoard implements Backend {
 	}
 	setEspNowChannel(channel: number) {
 		this.espnowChannel = channel;
+	}
+	setPowerTest(enabled: boolean) {
+		this.#powerTest = enabled;
 	}
 	setBridgeTxPower(txPower: BridgeTxPower) {
 		this.bridgeTxPower = txPower;
