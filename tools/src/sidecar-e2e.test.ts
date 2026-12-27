@@ -23,6 +23,7 @@ import { TallyClient, discoverServer } from "./tally-client.ts";
 
 import type { SidecarApp } from "../../app/sidecar/src/app.ts";
 import { AtemSource } from "../../app/sidecar/src/atem.ts";
+import { DiagnosticsSender } from "../../app/sidecar/src/diagnostics-sender.ts";
 import type { DeviceServer } from "../../app/sidecar/src/device-server.ts";
 import { ConfigStore } from "../../app/sidecar/src/store.ts";
 import { IpcBridge } from "../../app/sidecar/src/ipc-bridge.ts";
@@ -76,6 +77,7 @@ async function buildStack(
   stateFile: string,
   transports: TransportChoice = ["wifi"],
   mixEffectCount = 1,
+  diagnostics: DiagnosticsSender | null = null,
 ): Promise<Stack> {
   const store = await ConfigStore.load(stateFile);
   const atem = new FakeAtem({ inputCount: 4, programInput: 1, previewInput: 2, mixEffectCount });
@@ -107,6 +109,7 @@ async function buildStack(
     atem: source,
     ipc,
     store,
+    diagnostics,
     log: () => {},
     scanNetwork: () => Promise.resolve([]), // no test scans; never open sockets on the LAN
     ...(transports === "default" ? {} : { transports }),
@@ -465,4 +468,42 @@ test("main.ts's default composition carries USB, ESP-NOW relay, firmware, STATUS
     },
     "default",
   );
+});
+
+test("a Send now pressed during a show, and turning sending on, upload nothing while the ATEM is connected", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tallybot-e2e-"));
+  const stateFile = join(dir, "state.json");
+  let uploads = 0;
+  const diagnostics = await DiagnosticsSender.load({
+    endpoint: "http://service.invalid/v1/reports",
+    stateFile,
+    appVersion: "1.4.0",
+    log: () => {},
+    fetch: () => {
+      uploads++;
+      return Promise.resolve(Response.json({ id: "r1" }, { status: 201 }));
+    },
+  });
+  const stack = await buildStack(stateFile, ["wifi"], 1, diagnostics);
+  try {
+    await connectSource(stack);
+    stack.command({ type: "sendDiagnostics" });
+    stack.command({ type: "setDiagnostics", enabled: true });
+    const shown = await eventually("sending turned on in a snapshot", () => {
+      const state = stack.latestState()?.diagnostics;
+      return state?.enabled ? state : undefined;
+    });
+    assert.deepEqual(shown.activity, { kind: "queued" });
+
+    stack.command({ type: "setDiagnostics", enabled: false });
+    const off = await eventually("sending turned off in a snapshot", () => {
+      const state = stack.latestState()?.diagnostics;
+      return state && !state.enabled ? state : undefined;
+    });
+    assert.deepEqual(off.activity, { kind: "idle" });
+    assert.equal(uploads, 0);
+  } finally {
+    await stack.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

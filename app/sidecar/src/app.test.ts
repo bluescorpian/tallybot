@@ -6,6 +6,7 @@ import {
   type AtemSourcePort,
   type AnimationClock,
   type DeviceServerPort,
+  type DiagnosticsPort,
   type EspNowBridgePort,
   type IpcPort,
   type ProvisioningPort,
@@ -21,6 +22,7 @@ import type {
   BridgeTxPower,
   DeviceTransport,
   DeviceWifiState,
+  DiagnosticsState,
   LogLevelName,
   SidecarEvent,
   StateEvent,
@@ -251,6 +253,34 @@ class FakeEspNow implements EspNowBridgePort {
   }
 }
 
+/** Records, in order, what the orchestrator tells the diagnostics sender. */
+class FakeDiagnostics extends EventEmitter implements DiagnosticsPort {
+  state: DiagnosticsState = { enabled: false, installId: null, lastSentAt: null, activity: { kind: "idle" } };
+  readonly told: string[] = [];
+  setEnabled(enabled: boolean): void {
+    this.told.push(enabled ? "on" : "off");
+  }
+  sendNow(): void {
+    this.told.push("send now");
+  }
+  setSwitcherConnected(connected: boolean): void {
+    this.told.push(connected ? "switcher here" : "switcher away");
+  }
+  noteFirmware(mac: string, version: string): void {
+    this.told.push(`${mac} runs ${version}`);
+  }
+  pcSlept(): void {
+    this.told.push("slept");
+  }
+  tick(elapsedMs: number): void {
+    this.told.push(`tick ${elapsedMs}`);
+  }
+  stop(): Promise<void> {
+    this.told.push("stop");
+    return Promise.resolve();
+  }
+}
+
 /** An animation clock the test steps by hand, so motion is deterministic (no wall clock). */
 class FakeAnimClock implements AnimationClock {
   #tick: (() => void) | null = null;
@@ -327,7 +357,7 @@ interface Harness {
 
 function setup(
   source: SourceSnapshot = connectedSource(),
-  overrides: Partial<Pick<SidecarAppDeps, "scanNetwork" | "wifiScan">> = {},
+  overrides: Partial<Pick<SidecarAppDeps, "scanNetwork" | "wifiScan" | "diagnostics" | "now">> = {},
   store: FakeStore = new FakeStore(),
 ): Harness {
   const server = new FakeDeviceServer();
@@ -1998,4 +2028,74 @@ test("with a bridge too old to report its sends, a light's link stays unmeasured
   }
   h.ipc.command({ type: "requestState" });
   assert.equal(linkOf(h), null);
+});
+
+// ── Diagnostics ───────────────────────────────────────────────────────────────
+
+test("the diagnostics sender hears of the switcher only as connected or not, and of lights' firmware", async () => {
+  const diagnostics = new FakeDiagnostics();
+  const { app, atem, server } = setup({ ...connectedSource(), connection: "disconnected" }, { diagnostics });
+  await app.start();
+  for (const connection of ["connecting", "connected", "connecting", "disconnected"] as const) {
+    atem.set({ ...connectedSource(), connection });
+  }
+  assert.deepEqual(diagnostics.told, ["switcher away", "switcher here", "switcher away", "switcher away"]);
+
+  server.connectDevice(MAC);
+  server.emit("firmware", { mac: MAC, version: "1.3.0" });
+  assert.equal(diagnostics.told.at(-1), `${MAC} runs 1.3.0`);
+});
+
+test("a diagnostics failure shows in its own state and never as a fault or a notice", async () => {
+  const diagnostics = new FakeDiagnostics();
+  const { app, ipc } = setup(connectedSource(), { diagnostics });
+  await app.start();
+  const failed: DiagnosticsState = {
+    enabled: true,
+    installId: "01234567-89ab-4cde-8f01-23456789abcd",
+    lastSentAt: null,
+    activity: { kind: "failed", reason: "Couldn't send: x.", retryAt: null },
+  };
+  diagnostics.state = failed;
+  diagnostics.emit("change");
+  assert.deepEqual(ipc.lastState()!.state.diagnostics, failed);
+  assert.deepEqual(ipc.lastState()!.state.faults, []);
+  assert.deepEqual(ipc.notices, []);
+});
+
+test("a PC sleep of 10 s or more is logged and told to the diagnostics sender before its next tick", async () => {
+  const diagnostics = new FakeDiagnostics();
+  let now = 0;
+  const { app, watch, logs } = setup(connectedSource(), { diagnostics, now: () => now });
+  await app.start();
+  /** The next watch tick comes a second after the last, plus `asleep`. */
+  const next = (asleep: number): void => {
+    now += 1000 + asleep;
+    watch.step();
+  };
+  const sleeps = (): string[] => logs.filter((line) => line.includes("slept"));
+
+  next(0);
+  next(9_999);
+  assert.deepEqual(sleeps(), []);
+  assert.deepEqual(diagnostics.told, ["tick 1000", "tick 1000"]);
+
+  next(10_000);
+  assert.deepEqual(diagnostics.told.slice(2), ["slept", "tick 1000"]);
+  next(47 * 60_000);
+  next(185 * 60_000);
+  next(0);
+  assert.deepEqual(sleeps(), ["the PC slept for 10 s", "the PC slept for 47 min", "the PC slept for 3 h 5 min"]);
+});
+
+test("a Wi-Fi password never reaches the log, which reports carry", async () => {
+  const { app, server, provisioning, ipc, logs } = setup();
+  await app.start();
+  provisioning.wired.add(MAC);
+  server.connectDevice(MAC);
+  ipc.command({ type: "provisionWifi", mac: MAC, ssid: "GreenRoom", password: "correct-horse" });
+  ipc.command({ type: "provisionWifi", mac: "aa:bb:cc:dd:ee:99", ssid: "GreenRoom", password: "correct-horse" });
+  await tick();
+  assert.equal(provisioning.provisioned.length, 1);
+  assert.ok(!logs.join("\n").includes("correct-horse"));
 });

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 
-import { loadRuntimeConfig, xdgStateFile } from "./config.ts";
+import { DIAGNOSTICS_URL, diagnosticsUrl, loadRuntimeConfig, xdgStateFile } from "./config.ts";
 
 const DEFAULT = join("/default", "state.json");
 
@@ -27,4 +27,14 @@ test("the standalone default uses an absolute XDG_STATE_HOME, else ~/.local/stat
   assert.equal(xdgStateFile({}, home), fallback);
   assert.equal(xdgStateFile({ XDG_STATE_HOME: "" }, home), fallback);
   assert.equal(xdgStateFile({ XDG_STATE_HOME: "relative/state" }, home), fallback);
+});
+
+test("diagnostics go to TALLYBOT_DIAGNOSTICS_URL when set, else only where the entry says", () => {
+  const url = "http://127.0.0.1:9/v1/reports";
+  assert.equal(diagnosticsUrl({ TALLYBOT_DIAGNOSTICS_URL: url }, null), url);
+  assert.equal(diagnosticsUrl({ TALLYBOT_DIAGNOSTICS_URL: url }, DIAGNOSTICS_URL), url);
+  // A dev entry's default is null: nowhere, not the real service.
+  assert.equal(diagnosticsUrl({}, null), null);
+  assert.equal(diagnosticsUrl({ TALLYBOT_DIAGNOSTICS_URL: "" }, null), null);
+  assert.equal(diagnosticsUrl({}, DIAGNOSTICS_URL), "https://tallybot.hrry.sh/v1/reports");
 });
