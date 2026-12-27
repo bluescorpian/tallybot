@@ -8,6 +8,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="icon.png">
   <title>TallyBot Flasher</title>
   <!-- Pinned exactly, with SRI on the entry: this page writes firmware to the user's board. The
        entry imports content-hashed chunks from the same immutable npm version path. Bump the
@@ -16,32 +17,31 @@
           integrity="sha384-9XfyvAabgkISlB/Xb3OpshGKpZx0TOt5Mmu78SeiNU3so/p4o2s9m66vy6Utdnom"
           crossorigin="anonymous"></script>
   <style>
+    /* The app's materials and accent (app/src/routes/layout.css) */
     :root {
-      --bg: #fafafa; --fg: #1a1a1a; --muted: #5c5c5c; --card: #fff; --line: #e2e2e2;
-      --accent: #3f51b5; --accent-fg: #fff;
-      color-scheme: light dark;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root { --bg: #131313; --fg: #ededed; --muted: #a3a3a3; --card: #1c1c1c; --line: #2e2e2e;
-              --accent: #7986cb; --accent-fg: #111; }
+      --bg: #242526; --fg: #ececee; --muted: #abacaf; --panel: #313335; --line: #4a4b4e;
+      --accent: #f49237; --accent-fg: #1c1208;
+      color-scheme: dark;
     }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--fg);
            font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
     main { max-width: 38rem; margin: 0 auto; padding: 3rem 1rem 4rem; }
-    header { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.5rem; }
-    header img { width: 56px; height: 56px; }
-    h1 { font-size: 1.6rem; margin: 0; }
-    header p { margin: 0; color: var(--muted); }
-    h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
+    header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.75rem; }
+    header img { width: 64px; height: 64px; }
+    h1 { font-size: 1.6rem; line-height: 1.25; margin: 0; }
+    header p { margin: .15rem 0 0; color: var(--muted); }
+    h2 { font-size: 1.05rem; margin: 2.25rem 0 .5rem; padding-bottom: .4rem; border-bottom: 1px solid var(--line); }
     ol, ul { padding-left: 1.3rem; margin: .4rem 0; }
-    li { margin: .3rem 0; }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-            padding: 1.25rem; margin-top: 1rem; }
-    .install { display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; }
+    li { margin: .35rem 0; }
+    .install { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.1rem;
+               background: var(--panel); border-radius: 10px; padding: 1.1rem 1.25rem; margin-top: 1.75rem;
+               box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), 0 2px 6px rgb(0 0 0 / .4); }
     esp-web-install-button button { font: inherit; font-weight: 600; cursor: pointer;
       background: var(--accent); color: var(--accent-fg); border: 0; border-radius: 8px;
-      padding: .7rem 1.3rem; }
+      padding: .65rem 1.2rem; }
+    esp-web-install-button button:hover { background: #ffa552; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     .muted { color: var(--muted); font-size: .92rem; }
     a { color: var(--accent); }
     code { font-size: .9em; }
@@ -64,7 +64,7 @@
     <li><strong>Chrome or Edge</strong> on a computer. Firefox and Safari can't talk to USB devices.</li>
   </ul>
 
-  <div class="card install">
+  <div class="install">
     <esp-web-install-button manifest="manifest.json">
       <button slot="activate">Install TallyBot</button>
       <span slot="unsupported">This browser can't flash devices. Open this page in Chrome or Edge on a computer.</span>
