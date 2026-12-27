@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -84,6 +84,29 @@ test("rotated files are joined oldest first, and no other file beside them is re
         "sidecar.log": line(1, "ten") + line(2, "two") + line(3, "one") + line(4, "live"),
         "shell.log": line(1, "shell"),
       });
+    },
+  );
+});
+
+test("a file last written before the window is skipped, and no line of the window is lost by it", async () => {
+  const after = Date.UTC(2026, 9, 26, 17);
+  const line = (time: number, text: string): string => `${new Date(time).toISOString()} ${text}\n`;
+  const written: Record<string, number> = {
+    "sidecar.log": after + 2000,
+    "sidecar.log.1": after + 1, // rotated away just after the last report
+    "sidecar.log.2": after - 1,
+  };
+  await withFiles(
+    {
+      "sidecar.log": line(after + 2000, "live"),
+      "sidecar.log.1": line(after - 1, "already sent") + line(after + 1, "rotated"),
+      // Stamped inside the window, which shows whether this file was read.
+      "sidecar.log.2": line(after + 1, "READ"),
+    },
+    async (dir) => {
+      for (const [name, time] of Object.entries(written)) await utimes(join(dir, name), time / 1000, time / 1000);
+      const logs = await collectLogs(dir, { after, until: after + 5000 }, never);
+      assert.equal(textOf(logs)["sidecar.log"], line(after + 1, "rotated") + line(after + 2000, "live"));
     },
   );
 });

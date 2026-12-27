@@ -263,9 +263,6 @@ class FakeDiagnostics extends EventEmitter implements DiagnosticsPort {
   sendNow(): void {
     this.told.push("send now");
   }
-  setSwitcherConnected(connected: boolean): void {
-    this.told.push(connected ? "switcher here" : "switcher away");
-  }
   noteFirmware(mac: string, version: string): void {
     this.told.push(`${mac} runs ${version}`);
   }
@@ -2032,15 +2029,10 @@ test("with a bridge too old to report its sends, a light's link stays unmeasured
 
 // ── Diagnostics ───────────────────────────────────────────────────────────────
 
-test("the diagnostics sender hears of the switcher only as connected or not, and of lights' firmware", async () => {
+test("the diagnostics sender hears of lights' firmware", async () => {
   const diagnostics = new FakeDiagnostics();
-  const { app, atem, server } = setup({ ...connectedSource(), connection: "disconnected" }, { diagnostics });
+  const { app, server } = setup(connectedSource(), { diagnostics });
   await app.start();
-  for (const connection of ["connecting", "connected", "connecting", "disconnected"] as const) {
-    atem.set({ ...connectedSource(), connection });
-  }
-  assert.deepEqual(diagnostics.told, ["switcher away", "switcher here", "switcher away", "switcher away"]);
-
   server.connectDevice(MAC);
   server.emit("firmware", { mac: MAC, version: "1.3.0" });
   assert.equal(diagnostics.told.at(-1), `${MAC} runs 1.3.0`);

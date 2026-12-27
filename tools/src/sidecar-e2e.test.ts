@@ -470,7 +470,7 @@ test("main.ts's default composition carries USB, ESP-NOW relay, firmware, STATUS
   );
 });
 
-test("a Send now pressed during a show, and turning sending on, upload nothing while the ATEM is connected", async () => {
+test("a Send now pressed while the ATEM is connected goes at once, with sending off", async () => {
   const dir = await mkdtemp(join(tmpdir(), "tallybot-e2e-"));
   const stateFile = join(dir, "state.json");
   let uploads = 0;
@@ -488,20 +488,13 @@ test("a Send now pressed during a show, and turning sending on, upload nothing w
   try {
     await connectSource(stack);
     stack.command({ type: "sendDiagnostics" });
-    stack.command({ type: "setDiagnostics", enabled: true });
-    const shown = await eventually("sending turned on in a snapshot", () => {
+    const sent = await eventually("the report shown as sent", () => {
       const state = stack.latestState()?.diagnostics;
-      return state?.enabled ? state : undefined;
+      return state?.lastSentAt ? state : undefined;
     });
-    assert.deepEqual(shown.activity, { kind: "queued" });
-
-    stack.command({ type: "setDiagnostics", enabled: false });
-    const off = await eventually("sending turned off in a snapshot", () => {
-      const state = stack.latestState()?.diagnostics;
-      return state && !state.enabled ? state : undefined;
-    });
-    assert.deepEqual(off.activity, { kind: "idle" });
-    assert.equal(uploads, 0);
+    assert.equal(sent.enabled, false);
+    assert.deepEqual(sent.activity, { kind: "idle" });
+    assert.equal(uploads, 1);
   } finally {
     await stack.stop();
     await rm(dir, { recursive: true, force: true });
