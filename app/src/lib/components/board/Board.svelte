@@ -36,6 +36,8 @@
 		/** Source (ATEM) reachable — drives gate-inert + trace dimming. */
 		sourceConnected?: boolean;
 		sourceIp?: string | null;
+		/** The switcher has several mix effects: say that the keys and wiring show ME 1. */
+		multiMe?: boolean;
 		/** Whether lights can be wired to inputs; false hides the picker's assign list. */
 		assignable?: boolean;
 		/** "Set up your ATEM →" link target (opens Settings). */
@@ -60,6 +62,7 @@
 		sourceStatus = "connected",
 		sourceConnected = true,
 		sourceIp = null,
+		multiMe = false,
 		assignable = true,
 		override = false,
 		overrideSource = null,
@@ -253,7 +256,7 @@
 					style="left:{panelX}px; top:{MARGIN}px; width:{panelW}px; height:{PANEL_H}px;"
 				>
 					<div class="strip" style="height:{STRIP_H}px;">
-						<SourceChip status={sourceStatus} ip={sourceIp ?? ""} {onsetup} />
+						<SourceChip status={sourceStatus} ip={sourceIp ?? ""} {multiMe} {onsetup} />
 					</div>
 					{#if hasInputs}
 						<div class="keys" class:unlit={!sourceConnected}>

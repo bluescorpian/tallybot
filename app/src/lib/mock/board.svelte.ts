@@ -36,7 +36,8 @@
 //            C1:08 hasn't been seen since the update (both named when the channel changes), and
 //            the wired D2:44 light is set up for ESP-NOW but stored channel 1 (its menu flags it)
 // `?mes=<n>` makes the source a switcher with n mix effects (default 1, an ATEM Mini), so each
-// light's menu offers the ME choice. The mock models only ME 1's buses: every ME reads like it.
+// light's menu offers the ME choice. ME 2 and up have input 3 live and input 4 on preview, and the
+// light on Cam 3 follows ME 2, so it's red under an unlit key.
 import { untrack } from "svelte";
 import type {
 	AppState,
@@ -305,6 +306,10 @@ export class MockBoard implements Backend {
 			if (d.firmware.kind !== "reported") d.firmware = this.#bundledFirmware();
 		}
 		this.devices = devices;
+		if (this.#mixEffectCount > 1) {
+			const light = this.devices.find((d) => d.inputId === 3);
+			if (light) Object.assign(light, { mixEffects: [1], state: "assigned" });
+		}
 		if (demo === "weaklink") {
 			const light = this.devices.find((d) => d.transport !== "usb" && d.state === "assigned");
 			if (light) Object.assign(light, { transport: "espnow", link: "weak" });
@@ -329,6 +334,14 @@ export class MockBoard implements Backend {
 		return RIG_INPUTS.map((i, idx) => ({ ...i, tally: mode === "connected" ? LIVE_TALLIES[idx] : "unknown" }));
 	});
 
+	#tallyAcross(mixEffects: number[], inputId: number): Tally {
+		const me1 = this.#inputs.find((i) => i.id === inputId)?.tally ?? "unknown";
+		if (me1 === "unknown") return me1;
+		const others: Tally = inputId === 3 ? "live" : inputId === 4 ? "preview" : "idle";
+		const seen = mixEffects.filter((me) => me < this.#mixEffectCount).map((me) => (me === 0 ? me1 : others));
+		return (["live", "preview"] as const).find((t) => seen.includes(t)) ?? "idle";
+	}
+
 	// Unconfigured = no IP saved yet (first run); every other mode keeps the IP so the chip can
 	// show "Reconnecting…" against a known source.
 	readonly state = $derived.by<AppState>(() => {
@@ -346,8 +359,8 @@ export class MockBoard implements Backend {
 				mixEffectCount: mode === "unconfigured" ? 0 : this.#mixEffectCount,
 			},
 			inputs: this.#inputs,
-			// As the engine does, each assigned light carries its own tally: here its input's (every
-			// ME reads like ME 1), idle under the override, unknown on an input the source lacks.
+			// As the engine does, each assigned light carries its own tally: the strongest across the
+			// MEs it follows, idle under the override, unknown when the source can't be trusted.
 			devices: this.devices.map((d) => ({
 				...d,
 				tally:
@@ -355,7 +368,7 @@ export class MockBoard implements Backend {
 						? null
 						: this.override
 							? "idle"
-							: (this.#inputs.find((i) => i.id === d.inputId)?.tally ?? "unknown"),
+							: this.#tallyAcross(d.mixEffects, d.inputId),
 			})),
 			programGate: { active: this.override, source: null },
 			faults: this.#faults,

@@ -59,6 +59,12 @@
 	}
 	let { light, inputs, actions = {}, open = $bindable(false), reveal = null }: Props = $props();
 	const currentInputId = $derived(light.inputId);
+	// "ME 2", "ME 1+2"… printed on the lens unless the light just follows ME 1, like the keys.
+	const legend = $derived.by(() => {
+		const following = light.mixEffects?.following;
+		if (!following || (following.length === 1 && following[0] === 0)) return null;
+		return `ME ${following.map((me) => me + 1).join("+")}`;
+	});
 
 	let trigger = $state<HTMLButtonElement | null>(null);
 	let revealing = $state(false);
@@ -134,7 +140,7 @@
 				class:reveal={revealing}
 				aria-label={`Light ${light.mac} — assign or flash`}
 			>
-				<TallyLight mac={light.mac} label={light.label} state={light.state} {wired} />
+				<TallyLight mac={light.mac} label={light.label} state={light.state} {wired} {legend} />
 				{#if light.firmwareOutdated}
 					<!-- Static badge on the corner, like an app-icon badge: findable at a glance,
 					     never animated, so it doesn't pull focus mid-show. Drawn on the trigger so
@@ -298,17 +304,18 @@
 			     be turned off, since a light must follow at least one. -->
 			<div class="bg-border h-px"></div>
 			<div class="px-3 py-2.5">
-				<p class="text-muted-foreground pb-1.5 text-[0.68rem]">Follows</p>
-				<div class="flex flex-wrap gap-1">
+				<p class="text-muted-foreground pb-1.5 text-xs">Follows</p>
+				<div class="grid grid-cols-4 gap-1.5">
 					{#each meOptions(light.mixEffects) as me (me)}
 						{@const on = following.includes(me)}
 						<button
 							type="button"
 							aria-pressed={on}
 							disabled={on && following.length === 1}
-							class="focus-visible:ring-ring rounded-md border px-2 py-0.5 text-xs outline-none focus-visible:ring-2 disabled:cursor-default {on
+							title={on && following.length === 1 ? "A light follows at least one ME" : undefined}
+							class="focus-visible:ring-ring h-7 rounded-md border text-[0.8125rem] font-medium outline-none focus-visible:ring-2 disabled:cursor-default {on
 								? 'bg-primary text-primary-foreground border-primary'
-								: 'border-border hover:bg-accent cursor-pointer'}"
+								: 'border-border bg-secondary hover:bg-accent cursor-pointer'}"
 							onclick={() => toggleMe(me)}
 						>
 							ME {me + 1}

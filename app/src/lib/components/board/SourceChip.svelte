@@ -17,20 +17,23 @@
 		status?: SourceStatus;
 		/** Source IP, shown when connected. */
 		ip?: string;
+		/** Several mix effects: the keys below show ME 1 only, so the strip says so. */
+		multiMe?: boolean;
 		/** Invoked by "Set up your ATEM" (unconfigured); opens Settings. */
 		onsetup?: () => void;
 	}
-	let { status = "connected", ip = "", onsetup }: Props = $props();
+	let { status = "connected", ip = "", multiMe = false, onsetup }: Props = $props();
 </script>
 
 <div class="strip">
 	<img src="/bmd-logo.png" alt="Blackmagic Design" class="logo" />
+	{#if multiMe}<span class="me">Keys show ME 1</span>{/if}
 	{#if status === "unconfigured"}
 		<button type="button" class="setup" onclick={() => onsetup?.()}>Set up your ATEM</button>
 	{:else}
 		<div class="status">
 			{#if status === "connected"}
-				Connected
+				<span class="word">Connected</span>
 				{#if ip}<span class="ip select-text">{ip}</span>{/if}
 			{:else}
 				<span class="spinner" aria-hidden="true"></span>
@@ -62,6 +65,18 @@
 		font-size: 0.8125rem;
 		color: var(--muted-foreground);
 		white-space: nowrap;
+	}
+	.me {
+		margin-right: auto;
+		font-size: 0.8125rem;
+		color: var(--muted-foreground);
+		white-space: nowrap;
+	}
+	/* with the ME note, the narrowest window has no room for the word: the address says it */
+	@media (max-width: 560px) {
+		.me ~ .status .word {
+			display: none;
+		}
 	}
 	.spinner {
 		box-sizing: border-box;

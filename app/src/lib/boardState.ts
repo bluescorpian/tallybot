@@ -106,7 +106,7 @@ function dockLight(d: Device, rigChannel: number, meCount: number): BoardLight {
 /**
  * Device LED state, resolving every case the primitive can show:
  *   offline               → offline (steady blue, device-local)
- *   unassigned / orphan   → setup   (magenta, sits in the dock)
+ *   unassigned / orphan   → setup   (white, sits in the dock)
  *   assigned + override   → idle    (the gate blocks program — every light idles)
  *   assigned + tally      → the device's own tally, with `unknown` → fault (flashing
  *                           blue: the sidecar drives connected lights to fault when it
@@ -174,6 +174,8 @@ export interface BoardProps {
 	/** True only when reachable — drives gate-inert + trace dimming. */
 	sourceConnected: boolean;
 	sourceIp: string | null;
+	/** The switcher has several mix effects, and the keys show only the first one's buses. */
+	multiMe: boolean;
 	/** Whether lights can be wired to inputs (false when there are no real inputs). */
 	assignable: boolean;
 	override: boolean;
@@ -204,6 +206,7 @@ export function toBoardProps(state: AppState): BoardProps {
 		sourceStatus: sourceStatus(state.source),
 		sourceConnected: connected,
 		sourceIp: state.source.ip,
+		multiMe: state.source.mixEffectCount > 1,
 		assignable,
 		override,
 		overrideSource: state.programGate.source,

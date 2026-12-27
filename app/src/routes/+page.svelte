@@ -373,6 +373,7 @@
 			sourceStatus={props.sourceStatus}
 			sourceConnected={props.sourceConnected}
 			sourceIp={props.sourceIp}
+			multiMe={props.multiMe}
 			assignable={props.assignable}
 			override={props.override}
 			overrideSource={props.overrideSource}
@@ -513,6 +514,7 @@
 	}
 	.body p {
 		margin: 0;
+		overflow-wrap: anywhere; /* a fault can carry a file path */
 	}
 	.action {
 		margin-top: 8px;

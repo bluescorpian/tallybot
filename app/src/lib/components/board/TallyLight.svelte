@@ -14,9 +14,14 @@
 		state?: LightState;
 		/** Talking over USB (transport `"usb"`): a cable is seated in the port on top. */
 		wired?: boolean;
+		/**
+		 * Printed on the lens, like the legend on a key: which mix effects it follows when that isn't
+		 * plain ME 1, since its colour can then differ from the key above it.
+		 */
+		legend?: string | null;
 		ariaLabel?: string;
 	}
-	let { mac, label, state = "idle", wired = false, ariaLabel }: Props = $props();
+	let { mac, label, state = "idle", wired = false, legend = null, ariaLabel }: Props = $props();
 </script>
 
 <!-- .lamp is the bounding box; the housing leaves headroom for the USB plug above it -->
@@ -27,7 +32,7 @@
 	{/if}
 	<span class="housing">
 		{#if !wired}<span class="port" aria-hidden="true"></span>{/if}
-		<span class="lens" aria-hidden="true"></span>
+		<span class="lens">{legend ?? ""}</span>
 		<span class="mac">{label}</span>
 	</span>
 </div>
@@ -61,6 +66,8 @@
 
 	/* frosted silicone in a dark well: brightest over the LED, richer toward the rim */
 	.lens {
+		display: grid;
+		place-items: center;
 		width: 100%;
 		height: 64%;
 		border-radius: 7px;
@@ -70,6 +77,11 @@
 			inset 0 -2px 3px oklch(0 0 0 / 0.2),
 			0 0 0 2px oklch(0.15 0.003 260),
 			0 0 16px 1px var(--spill);
+		font-size: 0.75rem;
+		font-weight: 700;
+		line-height: 1.1;
+		text-align: center;
+		color: oklch(0.2 0.004 260);
 	}
 
 	.mac {
