@@ -136,7 +136,14 @@ async function readLog(
   try {
     for (const file of files) {
       try {
-        handles.push(await open(join(dir, file)));
+        const handle = await open(join(dir, file));
+        handles.push(handle);
+        // Last written before the window, so neither it nor the older files hold anything new: during
+        // a show this saves reading some 25 MB every time.
+        if (window.after !== null && (await handle.stat()).mtimeMs < window.after) {
+          await handles.pop()!.close();
+          break;
+        }
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         if (code !== "ENOENT") unreadable.push(`${file} (${code})`);

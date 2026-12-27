@@ -47,7 +47,7 @@ export interface Backend extends FlashBackend {
 	setPowerTest(enabled: boolean): void;
 	/** Settings → Diagnostics: send automatically or not (only while `state.diagnostics` isn't null). */
 	setDiagnostics(enabled: boolean): void;
-	/** Settings → Diagnostics → Send now; the engine queues it while the switcher is connected. */
+	/** Settings → Diagnostics → Send now. */
 	sendDiagnostics(): void;
 	/** Settings → ESP-NOW → Scan: scan for access points from a cabled light (on `state.espnow.scanner`). */
 	scanWifi(): void;

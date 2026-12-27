@@ -259,8 +259,6 @@ export interface Fault {
 /** What sending diagnostics is doing right now, as {@link DiagnosticsState.activity}. */
 export type DiagnosticsActivity =
   | { kind: "idle" }
-  /** Send now was pressed; it goes out once the switcher has been away for a minute. */
-  | { kind: "queued" }
   | { kind: "sending" }
   /**
    * The last attempt failed, or the setting couldn't be saved. `reason` is whole sentences for the
@@ -558,15 +556,14 @@ export interface SetPowerTestCommand {
   enabled: boolean;
 }
 
-/** Turn sending diagnostics on or off. Off also cancels one queued or in progress. */
+/** Turn sending diagnostics on or off. Off also cancels one in progress. */
 export interface SetDiagnosticsCommand {
   type: "setDiagnostics";
   enabled: boolean;
 }
 
 /**
- * Send diagnostics once, even with automatic sending off. Queued while the switcher is connected;
- * progress is in {@link DiagnosticsState.activity}.
+ * Send diagnostics once, now, even with automatic sending off. Progress is in {@link DiagnosticsState.activity}.
  */
 export interface SendDiagnosticsCommand {
   type: "sendDiagnostics";

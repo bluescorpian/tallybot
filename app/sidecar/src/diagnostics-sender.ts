@@ -3,9 +3,12 @@
  *
  * The promises it keeps, whatever else changes:
  *  - Off until turned on, and turning it off stops everything at once, an upload in flight included.
- *  - Nothing is sent while the switcher is connected: one that connects mid-upload cancels it.
  *  - It never affects a show. A failure is this module's {@link DiagnosticsState} and a log line,
  *    never a fault on the board, and no method here throws or rejects.
+ *
+ * While it is on, what is new goes every {@link EVERY_MS}, a show included: a PC that is put to sleep or
+ * switched off with everything still connected gives no later moment to send in. The last piece of such
+ * a session goes shortly after the next launch or wake.
  *
  * Policy, upload and the setting's own file; what a report holds is `diagnostics-report.ts`. Time
  * within a run is counted in ticks, so neither a clock change nor a PC that slept can bring a send
@@ -24,17 +27,12 @@ import { describeError } from "./faults.ts";
 import type { DiagnosticsActivity, DiagnosticsState } from "./ipc.ts";
 
 const MINUTE_MS = 60_000;
-/** An automatic send waits until the switcher has been away this long, counted from the launch too. */
-const QUIET_MS = 10 * MINUTE_MS;
-/**
- * A queued Send now waits this long after the switcher left: long enough that a connection which
- * drops and returns mid-show doesn't let it out, short enough to go before the PC is packed up.
- */
-const QUEUED_QUIET_MS = MINUTE_MS;
-/** The least time between the last send and the next automatic one. */
-const AUTOMATIC_EVERY_MS = 6 * 60 * MINUTE_MS;
-/** With nothing new in the logs, look again after this long. */
-const LOOK_AGAIN_MS = 10 * MINUTE_MS;
+/** The wait between automatic sends, and before looking again when the logs hold nothing new. */
+const EVERY_MS = 15 * MINUTE_MS;
+/** The wait after a launch or a wake: the network, and the lights, come first. */
+const SETTLE_MS = MINUTE_MS;
+/** The wait after the service turned a report down for good: the next may do no better. */
+const REFUSED_MS = 6 * 60 * MINUTE_MS;
 /** Waits before the retries of a failed automatic send; the last repeats. */
 const RETRY_MS = [5, 10, 20, 40, 60].map((minutes) => minutes * MINUTE_MS);
 /** A report ends this long before now: lines newer than that may still be on their way to disk. */
@@ -110,18 +108,9 @@ export class DiagnosticsSender extends EventEmitter {
   readonly #firmware = new Map<string, string>();
 
   #stopped = false;
-  #connected = false;
-  /** Whether the switcher has connected since the launch. */
-  #wasConnected = false;
-  /** How long the switcher has been away: since the launch, since it left, or since the PC woke. */
-  #quietMs = 0;
   /** What is left of the wait before the next automatic attempt. */
-  #waitMs = 0;
+  #waitMs = SETTLE_MS;
   #failures = 0;
-  /** The service turned a report down for good: no automatic send until the switcher was used again. */
-  #refused = false;
-  /** Send now was pressed and is waiting for the switcher to be away. */
-  #queued = false;
   #run: Run | null = null;
   #failure: { reason: string; retrying: boolean } | null = null;
 
@@ -158,7 +147,6 @@ export class DiagnosticsSender extends EventEmitter {
 
   #activity(): DiagnosticsActivity {
     if (this.#run && (this.#run.uploading || this.#run.trigger === "manual")) return { kind: "sending" };
-    if (this.#queued) return { kind: "queued" };
     if (!this.#failure) return { kind: "idle" };
     const { reason, retrying } = this.#failure;
     return { kind: "failed", reason, retryAt: retrying ? isoOrNull(this.#now() + this.#waitMs) : null };
@@ -169,12 +157,12 @@ export class DiagnosticsSender extends EventEmitter {
   setEnabled(enabled: boolean): void {
     if (this.#stopped || enabled === this.#saved.enabled) return;
     this.#saved.enabled = enabled;
-    this.#clearBackoff();
+    this.#failures = 0;
     this.#failure = null;
     if (enabled) {
       this.#saved.installId ??= randomUUID();
+      this.#waitMs = 0;
     } else {
-      this.#queued = false;
       this.#cancel();
     }
     this.#deps.log(`${OWN_LINE}sending turned ${enabled ? "on" : "off"}`);
@@ -182,19 +170,18 @@ export class DiagnosticsSender extends EventEmitter {
     this.emit("change");
   }
 
-  /** Send once, whether or not automatic sending is on: now, or once the switcher is away. */
+  /** Send once, now, whether or not automatic sending is on. */
   sendNow(): void {
     if (this.#stopped) return;
     if (this.#run) {
       this.#run.trigger = "manual";
     } else {
-      this.#queued = true;
       this.#failure = null;
       if (this.#saved.installId === null) {
         this.#saved.installId = randomUUID();
         this.#save();
       }
-      this.#sendIfDue();
+      void this.#send("manual");
     }
     this.emit("change");
   }
@@ -205,30 +192,15 @@ export class DiagnosticsSender extends EventEmitter {
     this.#firmware.set(mac, version);
   }
 
-  setSwitcherConnected(connected: boolean): void {
-    if (this.#stopped || connected === this.#connected) return;
-    this.#connected = connected;
-    this.#quietMs = 0;
-    if (!connected) return;
-    this.#wasConnected = true;
-    this.#clearBackoff();
-    if (this.#failure) this.#failure.retrying = false;
-    const cancelled = this.#cancel();
-    if (cancelled) this.#deps.log(`${OWN_LINE}the switcher connected; the ${cancelled} send stopped`);
-    if (cancelled === "manual") this.#queued = true;
-    this.emit("change");
-  }
-
-  /** The PC slept: give the switcher the whole quiet time again to come back first. */
+  /** The PC slept: what was logged before it goes soon, but not before the network is back. */
   pcSlept(): void {
-    this.#quietMs = 0;
+    this.#waitMs = SETTLE_MS;
   }
 
   tick(elapsedMs: number): void {
-    if (this.#stopped || this.#connected) return;
-    this.#quietMs += elapsedMs;
+    if (this.#stopped) return;
     this.#waitMs = Math.max(0, this.#waitMs - elapsedMs);
-    this.#sendIfDue();
+    if (this.#saved.enabled && !this.#run && this.#waitMs === 0) void this.#send("automatic");
   }
 
   /** Stop for good, and wait for the setting to be on disk. */
@@ -240,41 +212,17 @@ export class DiagnosticsSender extends EventEmitter {
 
   // ── Sending ────────────────────────────────────────────────────────────────────
 
-  #sendIfDue(): void {
-    if (this.#run || this.#connected) return;
-    if (this.#queued) {
-      if (this.#wasConnected && this.#quietMs < QUEUED_QUIET_MS) return;
-      this.#queued = false;
-      void this.#send("manual");
-    } else if (this.#automaticDue()) {
-      void this.#send("automatic");
-    }
-  }
-
-  #automaticDue(): boolean {
-    if (!this.#saved.enabled || this.#refused || this.#waitMs > 0 || this.#quietMs < QUIET_MS) return false;
-    const last = this.#lastSentAt();
-    return last === null || this.#now() - last >= AUTOMATIC_EVERY_MS;
-  }
-
   /** The last send, or null for one dated in the future: the clock was wrong then or is now. */
   #lastSentAt(): number | null {
     const last = this.#saved.lastSentAt;
     return last !== null && last <= this.#now() ? last : null;
   }
 
-  /** Abandon the send in progress, if any, and say which kind it was. */
-  #cancel(): Trigger | null {
+  /** Abandon the send in progress, if any. */
+  #cancel(): void {
     const run = this.#run;
     this.#run = null;
     run?.abort.abort();
-    return run?.trigger ?? null;
-  }
-
-  #clearBackoff(): void {
-    this.#waitMs = 0;
-    this.#failures = 0;
-    this.#refused = false;
   }
 
   /** One send. Never rejects; once cancelled ({@link #cancel}) it changes nothing more. */
@@ -291,7 +239,7 @@ export class DiagnosticsSender extends EventEmitter {
       if (cancelled()) return;
       if (run.trigger === "automatic" && !hasNews(logs)) {
         this.#run = null;
-        this.#waitMs = LOOK_AGAIN_MS;
+        this.#waitMs = EVERY_MS;
         return;
       }
       run.uploading = true;
@@ -322,7 +270,8 @@ export class DiagnosticsSender extends EventEmitter {
       if (cancelled()) return;
 
       this.#run = null;
-      this.#clearBackoff();
+      this.#failures = 0;
+      this.#waitMs = EVERY_MS;
       this.#saved.lastSentAt = until;
       this.#deps.log(`${OWN_LINE}sent report ${id} (${run.trigger}, ${Math.ceil(body.length / 1000)} kB)`);
       this.#save();
@@ -340,12 +289,10 @@ export class DiagnosticsSender extends EventEmitter {
     const failure = err instanceof SendError ? err : new SendError(describeError(err), { retriable: true });
     const backoff = RETRY_MS[Math.min(this.#failures, RETRY_MS.length - 1)]!;
     this.#failures++;
-    this.#refused = !failure.retriable;
-    this.#waitMs = Math.max(backoff, failure.retryAfterMs);
+    this.#waitMs = failure.retriable ? Math.max(backoff, failure.retryAfterMs) : REFUSED_MS;
     this.#failure = {
       reason: `Couldn't send: ${failure.message}.`,
-      // After a Send now the next automatic send may be hours away, so no retry is promised.
-      retrying: trigger === "automatic" && failure.retriable,
+      retrying: this.#saved.enabled,
     };
     this.#deps.log(`${OWN_LINE}the ${trigger} send failed: ${failure.message}`);
   }

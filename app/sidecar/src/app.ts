@@ -187,8 +187,6 @@ export interface DiagnosticsPort {
   readonly state: DiagnosticsState;
   setEnabled(enabled: boolean): void;
   sendNow(): void;
-  /** Nothing is sent while the switcher is connected, so the sender must hear of every change. */
-  setSwitcherConnected(connected: boolean): void;
   /** A light reported its firmware version, which reports carry. */
   noteFirmware(mac: string, version: string): void;
   pcSlept(): void;
@@ -631,7 +629,6 @@ export class SidecarApp {
     this.#atem.on("change", (snapshot) => {
       this.#logAtemTransition(this.#source, snapshot);
       this.#source = snapshot;
-      this.#diagnostics?.setSwitcherConnected(snapshot.connection === "connected");
       this.#atemFinder.setUnanswered(snapshot.connection === "connecting" ? snapshot.ip : null);
       // A source that answers, or one the operator stopped wanting, has no connect fault left.
       if (snapshot.connection !== "connecting") this.#faults.clear("atem");
@@ -680,7 +677,7 @@ export class SidecarApp {
     this.#stopWatch = null;
     for (const mac of [...this.#firmwareWait.keys()]) this.#stopFirmwareWait(mac);
     this.#ipc.close();
-    const diagnosticsStopped = this.#diagnostics?.stop(); // before the ATEM's goodbye reads as "it left"
+    const diagnosticsStopped = this.#diagnostics?.stop();
     await this.#atem.disconnect();
     await this.#server.stop();
     await this.#store.flush();

@@ -38,7 +38,6 @@
 	} = $props();
 
 	const activity = $derived(diagnostics.activity);
-	const busy = $derived(activity.kind === "sending" || activity.kind === "queued");
 </script>
 
 <section>
@@ -51,8 +50,8 @@
 			<div class="label-col">
 				<span class="lbl">Send diagnostics to the developer</span>
 				<span class="hint">
-					Sends TallyBot's logs and settings, never Wi-Fi passwords, and nothing while the switcher
-					is connected.
+					Sends TallyBot's logs and settings every 15 minutes while it's open, shows included. Never
+					Wi-Fi passwords.
 				</span>
 				<Button variant="link" class="h-auto self-start p-0 text-[0.8125rem]" onclick={onprivacy}
 					>What's sent</Button
@@ -70,9 +69,6 @@
 				<span class="hint" role="status">
 					{#if activity.kind === "sending"}
 						Sending…
-					{:else if activity.kind === "queued"}
-						Waiting for the switcher: goes out a minute after it disconnects, if TallyBot is still
-						open.
 					{:else if activity.kind === "failed"}
 						<span class="text-destructive select-text">{activity.reason}</span>
 						{#if activity.retryAt}
@@ -85,7 +81,7 @@
 					{/if}
 				</span>
 			</div>
-			<Button variant="outline" onclick={onsend} disabled={busy}>
+			<Button variant="outline" onclick={onsend} disabled={activity.kind === "sending"}>
 				{#if activity.kind === "sending"}
 					<LoaderCircle class="animate-spin" />
 				{:else}

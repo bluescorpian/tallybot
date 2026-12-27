@@ -19,9 +19,7 @@
 //                 (download → restart now / later), and Settings → About → Updates
 //   newerfw     — unflashed + outdated + update together: the flasher's review step says that
 //                 TallyBot ships newer firmware and offers "Update TallyBot first"
-//   diagsent    — Settings → Diagnostics on, with a report already sent; the switcher is away, so
-//                 Send now sends (in every other state it queues, as on the engine)
-//   diagqueued  — the same with a Send now waiting for the switcher to disconnect
+//   diagsent    — Settings → Diagnostics on, with a report already sent
 //   diagfailed  — the last automatic send failed and will be tried again
 //   enginedown  — the sidecar crashed and is restarting: the error notice + dimmed board
 // `?fail=noresponse|busy|unplugged|wrongchip|rejoin` makes the next flash fail that way (a retry
@@ -329,23 +327,20 @@ export class MockBoard implements Backend {
 			if (light) Object.assign(light, { transport: "espnow", link: "weak" });
 			this.#powerTest = true;
 		}
-		if (demo === "diagsent" || demo === "diagqueued" || demo === "diagfailed") {
-			if (demo !== "diagqueued") this.sourceMode = "disconnected";
+		if (demo === "diagsent" || demo === "diagfailed") {
 			this.#diagnostics = {
 				enabled: true,
 				installId: MOCK_INSTALL_ID,
-				lastSentAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+				lastSentAt: new Date(Date.now() - 9 * 60_000).toISOString(),
 				activity:
 					demo === "diagsent"
 						? { kind: "idle" }
-						: demo === "diagqueued"
-							? { kind: "queued" }
-							: {
-									kind: "failed",
-									reason:
-										"Couldn't send: the server can't be reached (ENOTFOUND). Check this PC's internet connection.",
-									retryAt: new Date(Date.now() + 5 * 60_000).toISOString(),
-								},
+						: {
+								kind: "failed",
+								reason:
+									"Couldn't send: the server can't be reached (ENOTFOUND). Check this PC's internet connection.",
+								retryAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+							},
 			};
 		}
 		if (params.get("espnow") === "legacy" && demo !== "hero" && demo !== "firstrun") {
@@ -533,15 +528,12 @@ export class MockBoard implements Backend {
 		const installId = this.#diagnostics.installId ?? (enabled ? MOCK_INSTALL_ID : null);
 		this.#diagnostics = { ...this.#diagnostics, enabled, installId, activity: { kind: "idle" } };
 	}
-	/** As on the engine: queued while the switcher is connected, else sent (here, after a moment). */
 	sendDiagnostics() {
-		const queued = this.state.source.connection === "connected";
 		this.#diagnostics = {
 			...this.#diagnostics,
 			installId: MOCK_INSTALL_ID,
-			activity: { kind: queued ? "queued" : "sending" },
+			activity: { kind: "sending" },
 		};
-		if (queued) return;
 		this.#sendTimer = setTimeout(() => {
 			this.#diagnostics = {
 				...this.#diagnostics,
