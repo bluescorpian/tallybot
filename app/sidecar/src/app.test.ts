@@ -9,13 +9,14 @@ import {
   type EspNowBridgePort,
   type IpcPort,
   type ProvisioningPort,
+  type Schedule,
   type SidecarAppDeps,
   type StorePort,
   type WifiScanPort,
   SidecarApp,
 } from "./app.ts";
 import type { SourceSnapshot } from "./engine.ts";
-import type { DeviceConfig, DeviceReport } from "./store.ts";
+import type { DamagedFile, DeviceConfig, DeviceReport } from "./store.ts";
 import type {
   BridgeTxPower,
   DeviceTransport,
@@ -26,7 +27,7 @@ import type {
   WifiAccessPoint,
   WifiScanEvent,
 } from "./ipc.ts";
-import { type Color, COLORS, DEFAULT_BRIGHTNESS, SETUP_COLOR, Transport } from "./protocol.ts";
+import { type Color, COLORS, DEFAULT_BRIGHTNESS, FIRMWARE_GRACE_MS, SETUP_COLOR, Transport } from "./protocol.ts";
 
 // ── In-memory fakes for the orchestrator's ports ─────────────────────────────────
 
@@ -109,6 +110,7 @@ class FakeStore implements StorePort {
   bridgeMac: string | null = null;
   espnowChannel = 1;
   powerTest: boolean | null = null;
+  damaged: DamagedFile | null = null;
   /** When set, every write fails with it (the change still lands in memory, as ConfigStore's does). */
   failWrites: Error | null = null;
   readonly #devices = new Map<string, DeviceConfig>();
@@ -268,6 +270,26 @@ class FakeAnimClock implements AnimationClock {
   }
 }
 
+/** One-shot timers on a clock the test advances by hand (the injected {@link Schedule}). */
+class FakeTimers {
+  #now = 0;
+  readonly #pending = new Set<{ at: number; fn: () => void }>();
+  readonly schedule: Schedule = (ms, fn) => {
+    const timer = { at: this.#now + ms, fn };
+    this.#pending.add(timer);
+    return () => this.#pending.delete(timer);
+  };
+  /** Move the clock forward, firing every timer that falls due. */
+  advance(ms: number): void {
+    this.#now += ms;
+    for (const timer of [...this.#pending].sort((a, b) => a.at - b.at)) {
+      if (timer.at > this.#now || !this.#pending.has(timer)) continue;
+      this.#pending.delete(timer);
+      timer.fn();
+    }
+  }
+}
+
 // ── Harness ──────────────────────────────────────────────────────────────────
 
 const MAC = "aa:bb:cc:dd:ee:01";
@@ -299,22 +321,24 @@ interface Harness {
   refresh: FakeAnimClock;
   /** One step is one second of the background watch. */
   watch: FakeAnimClock;
+  timers: FakeTimers;
   logs: string[];
 }
 
 function setup(
   source: SourceSnapshot = connectedSource(),
   overrides: Partial<Pick<SidecarAppDeps, "scanNetwork" | "wifiScan">> = {},
+  store: FakeStore = new FakeStore(),
 ): Harness {
   const server = new FakeDeviceServer();
   const atem = new FakeAtemSource(source);
   const ipc = new FakeIpc();
-  const store = new FakeStore();
   const provisioning = new FakeProvisioning();
   const espnow = new FakeEspNow();
   const anim = new FakeAnimClock();
   const refresh = new FakeAnimClock();
   const watch = new FakeAnimClock();
+  const timers = new FakeTimers();
   const logs: string[] = [];
   const app = new SidecarApp({
     atem,
@@ -327,13 +351,14 @@ function setup(
     animTickMs: FLASH_HALF_MS, // one step == one flash half-cycle, so flash tests read as toggles
     refreshClock: refresh, // steppable so the keyframe re-send is deterministic (no real timer)
     watchClock: watch,
+    schedule: timers.schedule,
     log: (message) => logs.push(message),
     scanNetwork: () => Promise.resolve([]),
     ...overrides,
     // No scan reaches a device unless a test injects one.
     wifiScan: overrides.wifiScan ?? { scanWifi: () => null },
   });
-  return { app, server, atem, ipc, store, provisioning, espnow, anim, refresh, watch, logs };
+  return { app, server, atem, ipc, store, provisioning, espnow, anim, refresh, watch, timers, logs };
 }
 
 /** Let an async command handler (which awaits the store) settle. */
@@ -977,6 +1002,26 @@ test("a failed save is a state.write error fault, the change still takes effect,
   assert.equal(faultsOf(ipc).find((f) => f.key === "state.write"), undefined);
 });
 
+test("a damaged state file is a state.load error fault naming the copy, or saying there is none; a clean load raises none", async () => {
+  const loadFault = async (damaged: DamagedFile | null) => {
+    const store = new FakeStore();
+    store.damaged = damaged;
+    const { app, ipc } = setup(connectedSource(), {}, store);
+    await app.start();
+    return faultsOf(ipc).find((f) => f.key === "state.load");
+  };
+  const copy = "/state/state.json.corrupt";
+  const kept = await loadFault({ keptAs: copy });
+  assert.equal(kept?.level, "error");
+  assert.ok(kept.message.includes(copy), kept.message);
+
+  const lost = await loadFault({ keptAs: null });
+  assert.equal(lost?.level, "error");
+  assert.match(lost.message, /couldn't be copied/);
+
+  assert.equal(await loadFault(null), undefined);
+});
+
 test("an ATEM error while connecting is an atem fault until it connects or is disconnected; while connected it isn't one", async () => {
   const { app, atem, ipc } = setup({ ...connectedSource(), connection: "connecting" });
   await app.start();
@@ -1025,21 +1070,81 @@ test("a light's WARN/ERROR log line is its fault, holding the latest line, until
   assert.deepEqual(logFaults(), []);
 });
 
-test("a connected light that sent no FIRMWARE reads legacy over TCP or USB, but unknown over ESP-NOW", async () => {
+test("a light that sent no FIRMWARE reads unknown until the grace runs out, then legacy over TCP or USB; ESP-NOW stays unknown", async () => {
   const TCP = "aa:bb:cc:dd:ee:01";
   const USB = "aa:bb:cc:dd:ee:02";
   const ESPNOW = "aa:bb:cc:dd:ee:03";
-  const { app, server, ipc, provisioning } = setup();
+  const { app, server, ipc, provisioning, timers } = setup();
   await app.start();
   provisioning.wired.add(USB);
   provisioning.espnow.add(ESPNOW);
   for (const mac of [TCP, USB, ESPNOW]) server.connectDevice(mac, 3);
   const firmwareOf = (mac: string) => ipc.lastState()!.state.devices.find((d) => d.mac === mac)!.firmware;
 
+  timers.advance(FIRMWARE_GRACE_MS - 1);
+  for (const mac of [TCP, USB, ESPNOW]) assert.deepEqual(firmwareOf(mac), { kind: "unknown" }, mac);
+
+  timers.advance(1);
   assert.deepEqual(firmwareOf(TCP), { kind: "legacy" });
   assert.deepEqual(firmwareOf(USB), { kind: "legacy" });
   // ESP-NOW is fire-and-forget: a lost FIRMWARE is no evidence of old firmware.
   assert.deepEqual(firmwareOf(ESPNOW), { kind: "unknown" });
+});
+
+test("a light on ESP-NOW for longer than the grace still gets the full wait once it's cabled, and never reads legacy back on ESP-NOW", async () => {
+  const { app, server, ipc, provisioning, timers } = setup();
+  await app.start();
+  const firmwareOf = () => ipc.lastState()!.state.devices.find((d) => d.mac === MAC)!.firmware;
+
+  provisioning.espnow.add(MAC);
+  server.connectDevice(MAC, 3);
+  timers.advance(FIRMWARE_GRACE_MS * 2);
+
+  provisioning.wired.add(MAC);
+  server.connectDevice(MAC, 3);
+  timers.advance(FIRMWARE_GRACE_MS - 1);
+  assert.deepEqual(firmwareOf(), { kind: "unknown" });
+  timers.advance(1);
+  assert.deepEqual(firmwareOf(), { kind: "legacy" });
+
+  // Unplugged, it carries on over ESP-NOW (a second deviceConnected, no disconnect).
+  provisioning.wired.delete(MAC);
+  server.connectDevice(MAC, 3);
+  assert.deepEqual(firmwareOf(), { kind: "unknown" });
+});
+
+test("a FIRMWARE inside the grace window gives the light its version, never legacy", async () => {
+  const { app, server, ipc, timers } = setup();
+  await app.start();
+  server.connectDevice(MAC, 3);
+  const firmwareOf = () => ipc.lastState()!.state.devices.find((d) => d.mac === MAC)!.firmware;
+
+  timers.advance(FIRMWARE_GRACE_MS - 1);
+  server.emit("firmware", { mac: MAC, version: "1.2.0" });
+  timers.advance(FIRMWARE_GRACE_MS);
+  assert.deepEqual(firmwareOf(), { kind: "reported", version: "1.2.0" });
+});
+
+test("disconnecting cancels the FIRMWARE wait and a reconnect starts a fresh one", async () => {
+  const { app, server, ipc, timers } = setup();
+  await app.start();
+  const firmwareOf = () => ipc.lastState()!.state.devices.find((d) => d.mac === MAC)!.firmware;
+
+  server.connectDevice(MAC, 3);
+  timers.advance(FIRMWARE_GRACE_MS - 1);
+  server.disconnectDevice(MAC);
+  server.connectDevice(MAC, 3);
+  timers.advance(FIRMWARE_GRACE_MS - 1); // past the first HELLO's deadline, not the second's
+  assert.deepEqual(firmwareOf(), { kind: "unknown" });
+  timers.advance(1);
+  assert.deepEqual(firmwareOf(), { kind: "legacy" });
+
+  // A light that already read legacy gets a fresh wait too (it may have been reflashed meanwhile).
+  server.disconnectDevice(MAC);
+  server.connectDevice(MAC, 3);
+  assert.deepEqual(firmwareOf(), { kind: "unknown" });
+  timers.advance(FIRMWARE_GRACE_MS);
+  assert.deepEqual(firmwareOf(), { kind: "legacy" });
 });
 
 test("provisionWifi refuses credentials over a light's limits with a warning, sending and storing nothing", async () => {
@@ -1737,13 +1842,13 @@ test("each ATEM connection change is logged once, and tally changes aren't", asy
   const h = setup();
   await h.app.start();
   h.logs.length = 0;
-  h.atem.set({ ...connectedSource(), programInput: 3 });
+  h.atem.set({ ...connectedSource(), mixEffects: [{ programInput: 3, previewInput: 2 }] });
   assert.deepEqual(h.logs, []);
   h.atem.set(unanswered());
-  h.atem.set({ ...unanswered(), programInput: null });
+  h.atem.set({ ...unanswered(), mixEffects: [{ programInput: null, previewInput: 2 }] });
   assert.equal(h.logs.length, 1);
   h.atem.set(connectedSource());
-  h.atem.set({ ...connectedSource(), previewInput: 3 });
+  h.atem.set({ ...connectedSource(), mixEffects: [{ programInput: 1, previewInput: 3 }] });
   assert.equal(h.logs.length, 2);
 });
 

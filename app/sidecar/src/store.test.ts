@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -22,6 +22,7 @@ test("a missing file loads as empty defaults", async () => {
     const store = await ConfigStore.load(path);
     assert.equal(store.sourceIp, null);
     assert.deepEqual(store.devices(), []);
+    assert.equal(store.damaged, null, "a first launch isn't damage");
   });
 });
 
@@ -120,16 +121,29 @@ test("a corrupt file falls back to defaults instead of throwing, and is kept as 
     const store = await ConfigStore.load(path);
     assert.equal(store.sourceIp, null);
     assert.deepEqual(store.devices(), []);
+    assert.deepEqual(store.damaged, { keptAs: `${path}.corrupt` });
 
     await store.setSourceIp("10.0.0.5"); // the save that overwrites the original
     assert.equal(await readFile(`${path}.corrupt`, "utf8"), "{ this is not json");
   });
 });
 
+test("a corrupt file that can't be copied still loads as defaults, and says no copy was kept", async () => {
+  await withTempFile(async (path) => {
+    await writeFile(path, "{ this is not json", "utf8");
+    await mkdir(`${path}.corrupt`); // a directory where the copy should go
+    const store = await ConfigStore.load(path);
+    assert.deepEqual(store.devices(), []);
+    assert.deepEqual(store.damaged, { keptAs: null });
+  });
+});
+
 test("a file saved with a byte-order mark loads normally", async () => {
   await withTempFile(async (path) => {
     await writeFile(path, `\uFEFF${JSON.stringify({ version: 1, sourceIp: "10.0.0.9", devices: {} })}`, "utf8");
-    assert.equal((await ConfigStore.load(path)).sourceIp, "10.0.0.9");
+    const store = await ConfigStore.load(path);
+    assert.equal(store.sourceIp, "10.0.0.9");
+    assert.equal(store.damaged, null);
   });
 });
 
@@ -348,6 +362,27 @@ test("a followed-ME list round-trips normalised, and the default [0] is not writ
     const file = JSON.parse(await readFile(path, "utf8"));
     assert.deepEqual(file.devices["aa:bb:cc:dd:ee:ff"].mixEffects, [0, 2]);
     assert.equal("mixEffects" in file.devices["11:22:33:44:55:66"], false, "the default list is not stored");
+  });
+});
+
+test("a file from a release without multi-ME loads with no ME list, and a save writes it back unchanged", async () => {
+  await withTempFile(async (path) => {
+    const before = {
+      version: 1,
+      sourceIp: "10.0.0.9",
+      bridgeMac: "aa:bb:cc:dd:ee:03",
+      espnowChannel: 6,
+      devices: {
+        "aa:bb:cc:dd:ee:01": { inputId: 2, brightness: 200, ssid: "GreenRoom-5G", protocolVersion: 4, transport: 1 },
+        "aa:bb:cc:dd:ee:02": { inputId: null, brightness: 128, protocolVersion: 4, transport: 2 },
+      },
+    };
+    await writeFile(path, JSON.stringify(before), "utf8");
+    const store = await ConfigStore.load(path);
+    assert.deepEqual(Object.fromEntries(store.devices()), before.devices);
+
+    await store.setSourceIp(before.sourceIp);
+    assert.deepEqual(JSON.parse(await readFile(path, "utf8")), before);
   });
 });
 

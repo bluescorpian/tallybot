@@ -26,6 +26,7 @@ import {
   PROTOCOL_VERSION,
   SERVER_PORT,
   ServerMessageType,
+  TX_POWER_LEASE_MS,
   Transport,
   WIFI_PASSWORD_MAX_BYTES,
   WIFI_SSID_MAX_BYTES,
@@ -37,6 +38,7 @@ import {
   setBridgePayload,
   setColorPayload,
   setTransportPayload,
+  setTxPowerPayload,
   setWifiPayload,
 } from "./protocol.ts";
 
@@ -63,6 +65,7 @@ test("protocol.ts's constants match the shared vectors", () => {
       PROTOCOL_VERSION_MIN_SUPPORTED: PROTOCOL_VERSION.MIN_SUPPORTED,
       PROTOCOL_VERSION_ESPNOW: PROTOCOL_VERSION.ESPNOW,
       PROTOCOL_VERSION_CHANNEL_SELECTION: PROTOCOL_VERSION.CHANNEL_SELECTION,
+      PROTOCOL_VERSION_LINK_STATS: PROTOCOL_VERSION.LINK_STATS,
       SERVER_PORT,
       DISCOVERY_PORT,
       DISCOVERY_REQUEST,
@@ -81,6 +84,7 @@ test("protocol.ts's constants match the shared vectors", () => {
       BRIDGE_TX_POWER: { ...BRIDGE_TX_POWER },
       CHANNEL_HUNT_AFTER_MS,
       CHANNEL_DWELL_MS,
+      TX_POWER_LEASE_MS,
       WIFI_SSID_MAX_BYTES,
       WIFI_PASSWORD_MAX_BYTES,
       HEARTBEAT_INTERVAL_MS,
@@ -118,6 +122,8 @@ function encode(d: Record<string, unknown>): Uint8Array {
       return setBridgePayload(d["enabled"] as boolean, d["channel"] as number, (d["txPower"] as number | null) ?? undefined);
     case "SCAN_WIFI":
       return scanWifiPayload();
+    case "SET_TX_POWER":
+      return setTxPowerPayload(d["txPower"] as number);
     case "RELAY":
       return relayPayload(d["targetMac"] as string, bytes(d["inner"] as string));
     default:

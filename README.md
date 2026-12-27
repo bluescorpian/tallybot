@@ -169,7 +169,6 @@ updates the web flasher.
 
 - **In-app firmware flashing**, so a bare board goes from the box to a working light
   without leaving the app. This also lays the groundwork for over-the-air updates.
-- **Multi-ME support** for larger ATEM models with more than one mix effects bus.
 
 **Further out**
 
