@@ -6,14 +6,14 @@
 <h3 align="center">Wireless camera tally lights for Blackmagic ATEM switchers</h3>
 
 <p align="center">
-  <a href="LICENSE.md"><img src="https://img.shields.io/badge/License-PolyForm_Noncommercial-blue.svg?style=for-the-badge&labelColor=ececec&color=3F51B5" alt="License: PolyForm Noncommercial 1.0.0"></a>
-  <a href="https://github.com/bluescorpian/tallybot/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bluescorpian/tallybot/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=ececec" alt="CI status"></a>
-  <img src="https://img.shields.io/badge/Platforms-Linux_|_Windows-blue.svg?style=for-the-badge&labelColor=ececec&color=3F51B5" alt="Platforms: Linux and Windows">
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/License-PolyForm_Noncommercial-blue.svg?style=for-the-badge&labelColor=2b2d2f&color=c8681a" alt="License: PolyForm Noncommercial 1.0.0"></a>
+  <a href="https://github.com/bluescorpian/tallybot/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bluescorpian/tallybot/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=2b2d2f" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/Platforms-Linux_|_Windows-blue.svg?style=for-the-badge&labelColor=2b2d2f&color=c8681a" alt="Platforms: Linux and Windows">
 </p>
 <br/>
 
 <p align="center">
-  <img src="assets/screenshot.png" width="460" alt="The TallyBot app: an ATEM with input 1 live and input 2 on preview, and one tally light assigned beneath each input">
+  <img src="assets/screenshot.png" width="760" alt="The TallyBot app: an ATEM with input 1 live and input 2 on preview, and one tally light assigned beneath each input">
 </p>
 <br/>
 
@@ -45,15 +45,22 @@ soldering, no hardcoded IP addresses, no per-device configuration files.
 - **Zero network setup.** Lights and the app find each other automatically.
 - **Three ways to connect** each light: over WiFi, over ESP-NOW (no router needed), or
   over a USB-C cable.
-- **Plug in to provision.** Connect a light by USB-C and the app detects it, then lets you
-  choose how it talks once unplugged.
+- **Set lights up from the app.** Plug a bare board in by USB-C and the app installs the
+  firmware, then lets you choose how it talks once unplugged. It offers firmware updates the
+  same way.
 - **Flash to identify.** Click a light in the app and the physical LED strobes, so you
   always know which one is which.
+- **More than one mix effect.** On a larger ATEM, choose which MEs each light follows.
 - **Several lights per camera**, for example one facing the operator and one facing the
   presenter.
 - **Honest failure states.** A light never pretends to be idle when it has lost the
   switcher: it flashes blue instead, so a dropped connection is never mistaken for "safe
   to move".
+
+<p align="center">
+  <img src="assets/screenshot-light-menu.png" width="420" alt="A light's menu: flash it, set its brightness, and choose the camera it belongs to">
+  <img src="assets/screenshot-installer.png" width="420" alt="Setting up a new light: choosing how it connects once it is unplugged">
+</p>
 
 | | WiFi | ESP-NOW | USB-C |
 | :-- | :--: | :--: | :--: |
@@ -99,20 +106,21 @@ Download the latest build from [**Releases**](https://github.com/bluescorpian/ta
 The Windows build isn't code-signed yet, so the first launch may show "Windows protected your
 PC". Click **More info**, then **Run anyway**.
 
-### 2. Flash your lights
+### 2. Connect your ATEM
 
-Open the [**TallyBot Flasher**](https://tally.hrry.sh/) in Chrome or Edge,
-plug a board in by USB-C, and click **Install TallyBot**. Nothing else to install. When it's
-done the light glows magenta, meaning it's ready to set up.
+Open TallyBot, click **Set up your ATEM**, and enter its IP address (or click **Scan** to find
+it).
 
-### 3. Set up and assign
+### 3. Set up your lights
 
-1. Open TallyBot, click **Set up your ATEM**, and enter its IP address (or click **Scan** to
-   find it).
-2. With a flashed light still plugged in, the app detects it and asks how it should connect
-   once unplugged: WiFi, ESP-NOW or USB only.
+1. Plug a board in by USB-C and click **Set up as a light**. The app installs the firmware.
+2. Choose how the light should connect once unplugged: WiFi, ESP-NOW or USB only.
 3. Unplug it, power it from a battery, and click it in the app to assign it to an ATEM input.
    Until it is assigned it breathes white, so you can see it is alive and waiting.
+
+You can also install the firmware from a browser, without the app: open the
+[**TallyBot Flasher**](https://tally.hrry.sh/) in Chrome or Edge. When it's done the light
+glows magenta, meaning it's ready to set up.
 
 In the field, without a PC to hand, a light can also switch WiFi networks on its own: hold
 its BOOT button and it raises a `TallyLight-XXXXXX` hotspot with a setup page at
@@ -167,12 +175,10 @@ updates the web flasher.
 
 **Next up**
 
-- **In-app firmware flashing**, so a bare board goes from the box to a working light
-  without leaving the app. This also lays the groundwork for over-the-air updates.
+- **Over-the-air firmware updates**, so a light can be updated without a cable.
 
 **Further out**
 
-- Over-the-air firmware updates
 - A web UI for phones and tablets
 - In-app device diagnostics
 - Per-device colours
