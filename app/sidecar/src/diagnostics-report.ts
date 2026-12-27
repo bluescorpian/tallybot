@@ -139,8 +139,9 @@ async function readLog(
         const handle = await open(join(dir, file));
         handles.push(handle);
         // Last written before the window, so neither it nor the older files hold anything new: during
-        // a show this saves reading some 25 MB every time.
-        if (window.after !== null && (await handle.stat()).mtimeMs < window.after) {
+        // a show this saves reading some 25 MB every time. Never judged for the live file: Windows
+        // may not update the time of a file still open for writing, as the shell keeps its log.
+        if (file !== name && window.after !== null && (await handle.stat()).mtimeMs < window.after) {
           await handles.pop()!.close();
           break;
         }

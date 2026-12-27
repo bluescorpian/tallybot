@@ -111,6 +111,8 @@ export class DiagnosticsSender extends EventEmitter {
   /** What is left of the wait before the next automatic attempt. */
   #waitMs = SETTLE_MS;
   #failures = 0;
+  /** The current wait is the service's doing, so a wake doesn't shorten it. */
+  #heldOff = false;
   #run: Run | null = null;
   #failure: { reason: string; retrying: boolean } | null = null;
 
@@ -194,7 +196,8 @@ export class DiagnosticsSender extends EventEmitter {
 
   /** The PC slept: what was logged before it goes soon, but not before the network is back. */
   pcSlept(): void {
-    this.#waitMs = SETTLE_MS;
+    this.#waitMs = this.#heldOff ? Math.max(this.#waitMs, SETTLE_MS) : SETTLE_MS;
+    if (this.#failure) this.emit("change"); // its retry time moved
   }
 
   tick(elapsedMs: number): void {
@@ -240,6 +243,8 @@ export class DiagnosticsSender extends EventEmitter {
       if (run.trigger === "automatic" && !hasNews(logs)) {
         this.#run = null;
         this.#waitMs = EVERY_MS;
+        this.#heldOff = false;
+        if (this.#failure) this.emit("change"); // its retry time moved
         return;
       }
       run.uploading = true;
@@ -272,6 +277,7 @@ export class DiagnosticsSender extends EventEmitter {
       this.#run = null;
       this.#failures = 0;
       this.#waitMs = EVERY_MS;
+      this.#heldOff = false;
       this.#saved.lastSentAt = until;
       this.#deps.log(`${OWN_LINE}sent report ${id} (${run.trigger}, ${Math.ceil(body.length / 1000)} kB)`);
       this.#save();
@@ -289,6 +295,7 @@ export class DiagnosticsSender extends EventEmitter {
     const failure = err instanceof SendError ? err : new SendError(describeError(err), { retriable: true });
     const backoff = RETRY_MS[Math.min(this.#failures, RETRY_MS.length - 1)]!;
     this.#failures++;
+    this.#heldOff = !failure.retriable || failure.retryAfterMs > 0;
     this.#waitMs = failure.retriable ? Math.max(backoff, failure.retryAfterMs) : REFUSED_MS;
     this.#failure = {
       reason: `Couldn't send: ${failure.message}.`,
