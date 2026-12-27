@@ -1,8 +1,8 @@
 <script lang="ts">
 	// Settings content (docs/design.md → "Settings"). Standard shadcn (Luma) surface —
 	// flat; the moulded look belongs to the board only.
-	// Single scrolling pane, four groups: Source / ESP-NOW / General / About, over a
-	// shared dirty-gated SAVE footer.
+	// Single scrolling pane, five groups: Source / ESP-NOW / General / Diagnostics /
+	// About, over a shared dirty-gated SAVE footer.
 	//
 	// This is the re-hostable PANEL: scrolling cards + footer, no title bar — the
 	// host supplies the chrome (SettingsSheet hosts it in the slide-out drawer with
@@ -44,6 +44,7 @@
 	import { downloadProgress, type Updater } from "$lib/updater/updater";
 	import { formatClockTime } from "$lib/format/time";
 	import { LICENSE_URL, REPO_URL } from "$lib/links";
+	import DiagnosticsGroup, { type DiagnosticsHost } from "./DiagnosticsGroup.svelte";
 	import EspNowGroup, { type EspNowHost } from "./EspNowGroup.svelte";
 
 	// Host hooks:
@@ -63,6 +64,8 @@
 	//    anything past "available" opens the update dialog via `onviewupdate`).
 	//  • espnow    — the ESP-NOW group's live settings and scan, and the hooks Save commits to;
 	//    without it the group isn't shown.
+	//  • diagnostics — the Diagnostics group's live state and its commands (applied at once); without
+	//    it, or while its state is null, the group isn't shown.
 	let {
 		source = null,
 		onsave,
@@ -75,6 +78,7 @@
 		onviewupdate,
 		restartBlocked = null,
 		espnow,
+		diagnostics,
 		dirty = $bindable(false),
 	}: {
 		source?: Source | null;
@@ -95,6 +99,7 @@
 		/** Why the engine can't be restarted right now (a firmware install is running), or null. */
 		restartBlocked?: string | null;
 		espnow?: EspNowHost;
+		diagnostics?: DiagnosticsHost;
 		dirty?: boolean;
 	} = $props();
 
@@ -500,6 +505,16 @@
 					</div>
 				</div>
 			</section>
+
+			<!-- ════════════════ DIAGNOSTICS ════════════════ -->
+			{#if diagnostics?.state}
+				<DiagnosticsGroup
+					diagnostics={diagnostics.state}
+					onenabled={(enabled) => diagnostics.setEnabled(enabled)}
+					onsend={() => diagnostics.sendNow()}
+					onprivacy={() => diagnostics.openPrivacy()}
+				/>
+			{/if}
 
 			<!-- ════════════════ ABOUT ════════════════ -->
 			<section>

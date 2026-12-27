@@ -19,6 +19,10 @@
 //                 (download → restart now / later), and Settings → About → Updates
 //   newerfw     — unflashed + outdated + update together: the flasher's review step says that
 //                 TallyBot ships newer firmware and offers "Update TallyBot first"
+//   diagsent    — Settings → Diagnostics on, with a report already sent; the switcher is away, so
+//                 Send now sends (in every other state it queues, as on the engine)
+//   diagqueued  — the same with a Send now waiting for the switcher to disconnect
+//   diagfailed  — the last automatic send failed and will be tried again
 //   enginedown  — the sidecar crashed and is restarting: the error notice + dimmed board
 // `?fail=noresponse|busy|unplugged|wrongchip|rejoin` makes the next flash fail that way (a retry
 // succeeds);
@@ -45,6 +49,7 @@ import type {
 	ChannelCongestion,
 	Device,
 	DeviceFirmware,
+	DiagnosticsState,
 	Fault,
 	Input,
 	Tally,
@@ -222,6 +227,8 @@ const MOCK_CONGESTION: ChannelCongestion[] = (
 /** The scorer's pick from {@link MOCK_CONGESTION}: the quietest of 1, 6, 11 and 13. */
 const MOCK_SUGGESTED = 11;
 
+const MOCK_INSTALL_ID = "3f6c1d0e-8b52-4c7a-9e14-5a0d27b6c983";
+
 export class MockBoard implements Backend {
 	readonly flasher: MockFlasher;
 	readonly updater: MockUpdater;
@@ -247,6 +254,7 @@ export class MockBoard implements Backend {
 	#faults = $state<Fault[]>([]);
 	#connectTimer: ReturnType<typeof setTimeout> | undefined;
 	#scanTimer: ReturnType<typeof setTimeout> | undefined;
+	#sendTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** Settings → ESP-NOW: the rig's channel and the bridge's power, as the engine would hold them. */
 	espnowChannel = $state(ESPNOW_CHANNEL);
@@ -256,6 +264,12 @@ export class MockBoard implements Backend {
 	#unseenLights: string[] = [];
 	readonly #mixEffectCount: number;
 	wifiScan = $state<WifiScanEvent | null>(null);
+	#diagnostics = $state<DiagnosticsState>({
+		enabled: false,
+		installId: null,
+		lastSentAt: null,
+		activity: { kind: "idle" },
+	});
 
 	constructor(params: URLSearchParams) {
 		const demo = params.get("demo");
@@ -314,6 +328,25 @@ export class MockBoard implements Backend {
 			const light = this.devices.find((d) => d.transport !== "usb" && d.state === "assigned");
 			if (light) Object.assign(light, { transport: "espnow", link: "weak" });
 			this.#powerTest = true;
+		}
+		if (demo === "diagsent" || demo === "diagqueued" || demo === "diagfailed") {
+			if (demo !== "diagqueued") this.sourceMode = "disconnected";
+			this.#diagnostics = {
+				enabled: true,
+				installId: MOCK_INSTALL_ID,
+				lastSentAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+				activity:
+					demo === "diagsent"
+						? { kind: "idle" }
+						: demo === "diagqueued"
+							? { kind: "queued" }
+							: {
+									kind: "failed",
+									reason:
+										"Couldn't send: the server can't be reached (ENOTFOUND). Check this PC's internet connection.",
+									retryAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+								},
+			};
 		}
 		if (params.get("espnow") === "legacy" && demo !== "hero" && demo !== "firstrun") {
 			this.espnowChannel = 6;
@@ -380,6 +413,7 @@ export class MockBoard implements Backend {
 				scanner: this.#scanner,
 				powerTest: this.#powerTest,
 			},
+			diagnostics: this.#diagnostics,
 		};
 	});
 
@@ -418,6 +452,7 @@ export class MockBoard implements Backend {
 		return () => {
 			clearTimeout(this.#connectTimer);
 			clearTimeout(this.#scanTimer);
+			clearTimeout(this.#sendTimer);
 		};
 	}
 
@@ -492,6 +527,28 @@ export class MockBoard implements Backend {
 	}
 	setBridgeTxPower(txPower: BridgeTxPower) {
 		this.bridgeTxPower = txPower;
+	}
+	setDiagnostics(enabled: boolean) {
+		clearTimeout(this.#sendTimer);
+		const installId = this.#diagnostics.installId ?? (enabled ? MOCK_INSTALL_ID : null);
+		this.#diagnostics = { ...this.#diagnostics, enabled, installId, activity: { kind: "idle" } };
+	}
+	/** As on the engine: queued while the switcher is connected, else sent (here, after a moment). */
+	sendDiagnostics() {
+		const queued = this.state.source.connection === "connected";
+		this.#diagnostics = {
+			...this.#diagnostics,
+			installId: MOCK_INSTALL_ID,
+			activity: { kind: queued ? "queued" : "sending" },
+		};
+		if (queued) return;
+		this.#sendTimer = setTimeout(() => {
+			this.#diagnostics = {
+				...this.#diagnostics,
+				lastSentAt: new Date().toISOString(),
+				activity: { kind: "idle" },
+			};
+		}, 1800);
 	}
 	/** A scan takes a few seconds on the device; the mock answers with a fixed set of access points. */
 	scanWifi() {

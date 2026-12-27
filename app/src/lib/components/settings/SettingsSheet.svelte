@@ -30,6 +30,7 @@
 		onviewupdate,
 		restartBlocked = null,
 		espnow,
+		diagnostics,
 	}: {
 		open?: boolean;
 		source?: Source | null;
@@ -44,6 +45,7 @@
 		onviewupdate?: () => void;
 		restartBlocked?: string | null;
 		espnow?: ComponentProps<typeof SettingsPanel>["espnow"];
+		diagnostics?: ComponentProps<typeof SettingsPanel>["diagnostics"];
 	} = $props();
 
 	// mirrors the panel's unsaved-changes state; guards accidental dismissal
@@ -83,6 +85,7 @@
 				{onviewupdate}
 				{restartBlocked}
 				{espnow}
+				{diagnostics}
 				bind:dirty
 				onclose={() => (open = false)}
 			/>

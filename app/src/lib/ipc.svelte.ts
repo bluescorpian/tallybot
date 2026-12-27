@@ -266,6 +266,14 @@ class SidecarStore {
 	setPowerTest(enabled: boolean): void {
 		this.#send({ type: "setPowerTest", enabled });
 	}
+	/** Turn sending diagnostics on or off; off also stops one on its way. */
+	setDiagnostics(enabled: boolean): void {
+		this.#send({ type: "setDiagnostics", enabled });
+	}
+	/** Send diagnostics once (progress is in the snapshot's `diagnostics`). */
+	sendDiagnostics(): void {
+		this.#send({ type: "sendDiagnostics" });
+	}
 	/** Scan for access points from a cabled light, to suggest a quiet channel (answered in `wifiScan`). */
 	scanWifi(): void {
 		this.#wifiScanAsked = true;

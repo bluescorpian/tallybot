@@ -45,6 +45,10 @@ export interface Backend extends FlashBackend {
 	setBridgeTxPower(txPower: BridgeTxPower): void;
 	/** Settings → ESP-NOW: the unattended power test (only while `state.espnow.powerTest` isn't null). */
 	setPowerTest(enabled: boolean): void;
+	/** Settings → Diagnostics: send automatically or not (only while `state.diagnostics` isn't null). */
+	setDiagnostics(enabled: boolean): void;
+	/** Settings → Diagnostics → Send now; the engine queues it while the switcher is connected. */
+	sendDiagnostics(): void;
 	/** Settings → ESP-NOW → Scan: scan for access points from a cabled light (on `state.espnow.scanner`). */
 	scanWifi(): void;
 	/** The latest channel scan's progress or result, or null before the first. */

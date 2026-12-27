@@ -16,3 +16,8 @@ export function formatReleaseDate(iso: string | null): string | null {
 export function formatClockTime(d: Date): string {
 	return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
+
+/** A day and time, e.g. "27 December at 14:05". The year is left out: these are recent. */
+export function formatDayAndTime(d: Date): string {
+	return d.toLocaleString(undefined, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+}

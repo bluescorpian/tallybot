@@ -12,7 +12,7 @@
 	import { onMount, untrack } from "svelte";
 	import type { Fault, LogLevelName } from "$ipc";
 	import Board from "$lib/components/board/Board.svelte";
-	import { FLASHER_URL } from "$lib/links";
+	import { FLASHER_URL, PRIVACY_URL } from "$lib/links";
 	import { shortMac, sidecarLost, toBoardProps } from "$lib/boardState";
 	import { isTauri } from "$lib/ipc.svelte";
 	import type { Backend } from "$lib/backend";
@@ -25,6 +25,7 @@
 	import X from "@lucide/svelte/icons/x";
 	import SettingsSheet from "$lib/components/settings/SettingsSheet.svelte";
 	import type { EspNowHost } from "$lib/components/settings/EspNowGroup.svelte";
+	import type { DiagnosticsHost } from "$lib/components/settings/DiagnosticsGroup.svelte";
 	import TitleBar from "$lib/components/chrome/TitleBar.svelte";
 	import FlasherDialog from "$lib/components/flasher/FlasherDialog.svelte";
 	import UpdateDialog from "$lib/components/updates/UpdateDialog.svelte";
@@ -102,6 +103,16 @@
 		setChannel: (channel) => backend.setEspNowChannel(channel),
 		setTxPower: (txPower) => backend.setBridgeTxPower(txPower),
 		setPowerTest: (enabled) => backend.setPowerTest(enabled),
+	};
+
+	// Settings → Diagnostics, live in the same way.
+	const diagnostics: DiagnosticsHost = {
+		get state() {
+			return appState.diagnostics;
+		},
+		setEnabled: (enabled) => backend.setDiagnostics(enabled),
+		sendNow: () => backend.sendDiagnostics(),
+		openPrivacy: () => backend.openExternal(PRIVACY_URL),
 	};
 
 	// While an install runs, anything that restarts the engine is refused, since that would cut
@@ -339,6 +350,7 @@
 		{updater}
 		restartBlocked={installBlocked}
 		{espnow}
+		{diagnostics}
 		onviewupdate={() => {
 			settingsOpen = false;
 			updateOpen = true;

@@ -16,3 +16,6 @@ export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE.md`;
 
 /** The web flasher (`flasher/`, deployed to GitHub Pages by `.github/workflows/pages.yml`). */
 export const FLASHER_URL = "https://tally.hrry.sh";
+
+/** What a diagnostics report holds and who sees it (Settings → Diagnostics → What's sent). */
+export const PRIVACY_URL = "https://tallybot.hrry.sh/privacy";
