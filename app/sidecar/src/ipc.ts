@@ -221,6 +221,12 @@ export interface Fault {
   message: string;
   /** The light the fault belongs to, or null for one about the app as a whole. */
   mac: string | null;
+  /**
+   * Set on the `atem` fault when the saved address doesn't answer but an ATEM was found at this one.
+   * The UI offers it as a button that sends {@link SetSourceCommand}; the sidecar never switches by
+   * itself.
+   */
+  foundIp?: string;
 }
 
 /** The full state snapshot the engine produces and the UI renders. */
@@ -451,7 +457,7 @@ export interface SetTransportCommand {
  * Designate a USB-connected device as *the* ESP-NOW bridge (one per session; designating
  * a new MAC replaces the old). `mac: null` un-designates. The sidecar persists the
  * designation and re-asserts bridge mode (runtime-only on the device) on every USB
- * reconnect; only offered for devices reporting protocol version ≥ 3.
+ * reconnect and whenever the bridge reports it has left it; only offered for devices reporting protocol version ≥ 3.
  */
 export interface SetBridgeCommand {
   type: "setBridge";

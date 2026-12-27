@@ -45,6 +45,8 @@ export interface DeviceServerOptions {
   heartbeatTimeoutMs?: number;
   /** Presence-broadcast cadence. */
   announceIntervalMs?: number;
+  /** Where to log diagnostics that aren't about one device (defaults to stderr). */
+  log?: (message: string) => void;
 }
 
 /** One device's live TCP session, before and after it identifies via HELLO. */
@@ -78,10 +80,13 @@ export class DeviceServer extends EventEmitter {
   readonly #broadcastAddress: string;
   readonly #heartbeatTimeoutMs: number;
   readonly #announceIntervalMs: number;
+  readonly #log: (message: string) => void;
 
   readonly #tcp: Server;
   #udp: UdpSocket | null = null;
   #announceTimer: ReturnType<typeof setInterval> | null = null;
+  /** The last presence broadcast failed, so only the change is logged, not every attempt. */
+  #announceFailing = false;
 
   /** Every open socket (identified or not) — closed wholesale on stop. */
   readonly #connections = new Set<Connection>();
@@ -96,6 +101,7 @@ export class DeviceServer extends EventEmitter {
     this.#broadcastAddress = options.broadcastAddress ?? "255.255.255.255";
     this.#heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? HEARTBEAT_TIMEOUT_MS;
     this.#announceIntervalMs = options.announceIntervalMs ?? ANNOUNCE_INTERVAL_MS;
+    this.#log = options.log ?? ((message) => process.stderr.write(`${message}\n`));
 
     this.#tcp = createServer((socket) => this.#accept(socket));
     this.#tcp.on("error", (err) => this.emit("error", err));
@@ -292,6 +298,9 @@ export class DeviceServer extends EventEmitter {
    * listen on the fixed discovery port, so we announce to that. With an ephemeral
    * bind (port 0, used in tests) there is no fixed port to reach, so we skip it —
    * unicast replies to TALLY_FIND still work.
+   *
+   * A failure is logged, not emitted as an `error`: the broadcast has no route while a network
+   * adapter comes or goes, which says nothing about any light, and the next one retries.
    */
   #announce(): void {
     if (this.#wantedDiscoveryPort <= 0) return;
@@ -300,7 +309,10 @@ export class DeviceServer extends EventEmitter {
       this.#wantedDiscoveryPort,
       this.#broadcastAddress,
       (err) => {
-        if (err) this.emit("error", err);
+        const failing = err !== null;
+        if (failing === this.#announceFailing) return;
+        this.#announceFailing = failing;
+        this.#log(failing ? `discovery broadcast failing: ${err.message}` : "discovery broadcast working again");
       },
     );
   }

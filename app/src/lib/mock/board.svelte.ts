@@ -7,6 +7,8 @@
 //   hero        — the README screenshot (see HERO_DEVICES below)
 //   firstrun    — no ATEM saved, no lights: the scaffold + the "No lights yet" hint
 //   unreachable — a saved ATEM that never answers: the banner lands after the real delay
+//   atemmoved   — the saved ATEM doesn't answer but the engine found one at another address: the
+//                 banner whose button switches to it
 //   unflashed   — a blank board (no TallyBot firmware) on USB: the notice whose
 //                 "Set up as a light" opens the in-app flasher drawer
 //   outdated    — two lights on older firmware (1.0.1): A4:F2 (11:22) wired + live on Cam 1 (the
@@ -39,6 +41,7 @@ import type {
 	ChannelCongestion,
 	Device,
 	DeviceFirmware,
+	Fault,
 	Input,
 	Tally,
 	TransportMode,
@@ -232,6 +235,8 @@ export class MockBoard implements Backend {
 	#wrong = $state<string | null>(null);
 	#wrongOnce: boolean;
 	#bridgeFailOnce: boolean;
+	#sourceIp = $state("192.168.10.240");
+	#faults = $state<Fault[]>([]);
 	#connectTimer: ReturnType<typeof setTimeout> | undefined;
 	#scanTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -246,7 +251,18 @@ export class MockBoard implements Backend {
 		const demo = params.get("demo");
 		const fail = params.get("fail");
 		this.engineDown = demo === "enginedown";
-		this.sourceMode = demo === "firstrun" ? "unconfigured" : demo === "unreachable" ? "disconnected" : "connected";
+		this.sourceMode = demo === "firstrun" ? "unconfigured" : demo === "unreachable" || demo === "atemmoved" ? "disconnected" : "connected";
+		if (demo === "atemmoved") {
+			this.#faults = [
+				{
+					key: "atem",
+					level: "warn",
+					message: `The ATEM isn't answering at ${this.#sourceIp}, but an ATEM Mini Pro was found at 192.168.10.57. Its address may have changed.`,
+					mac: null,
+					foundIp: "192.168.10.57",
+				},
+			];
+		}
 		this.#wrongOnce = fail === "wronglight";
 		this.#bridgeFailOnce = fail === "bridge";
 		this.updater = new MockUpdater({
@@ -304,7 +320,7 @@ export class MockBoard implements Backend {
 		return {
 			source: {
 				kind: "atem",
-				ip: mode === "unconfigured" ? null : "192.168.10.240",
+				ip: mode === "unconfigured" ? null : this.#sourceIp,
 				connection:
 					mode === "connected" || mode === "no-inputs"
 						? "connected"
@@ -315,7 +331,7 @@ export class MockBoard implements Backend {
 			inputs: this.#inputs,
 			devices: this.devices,
 			programGate: { active: this.override, source: null },
-			faults: [],
+			faults: this.#faults,
 			espnow: {
 				channel: this.espnowChannel,
 				bridgeTxPower: this.bridgeTxPower,
@@ -416,7 +432,9 @@ export class MockBoard implements Backend {
 		for (const d of this.devices) d.bridge = d.mac === mac || d.macTail === mac;
 	}
 	/** Saving a source animates the connect locally. */
-	setSource() {
+	setSource(ip: string) {
+		this.#sourceIp = ip;
+		this.#faults = [];
 		this.sourceMode = "connecting";
 		clearTimeout(this.#connectTimer);
 		this.#connectTimer = setTimeout(() => (this.sourceMode = "connected"), 1600);

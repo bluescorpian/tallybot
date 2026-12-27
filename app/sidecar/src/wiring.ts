@@ -25,7 +25,7 @@ export interface SidecarInputs {
   store: StorePort;
   /** Where the orchestrator writes diagnostics. */
   log: (message: string) => void;
-  /** The subnet sweep behind the settings "Scan". */
+  /** The subnet sweep behind the settings "Scan" and the search for an ATEM that moved. */
   scanNetwork: (log: (message: string) => void) => Promise<SourceScanHit[]>;
   /** Mark every snapshot as dev mode (the fake-ATEM entry only). */
   dev?: boolean;
@@ -60,7 +60,7 @@ export function createSidecar(inputs: SidecarInputs): Sidecar {
   // The ESP-NOW transport rides *on top of* USB: relayed lights reach the host through the
   // bridge's cable (see `docs/architecture.md`, "ESP-NOW transport").
   const usb = selected.has("usb") ? new UsbTransport(inputs.ipc) : null;
-  const tcp = selected.has("wifi") ? new DeviceServer(inputs.tcp) : null;
+  const tcp = selected.has("wifi") ? new DeviceServer({ log: inputs.log, ...inputs.tcp }) : null;
   const espnow = usb && selected.has("espnow") ? new EspNowTransport(usb) : null;
 
   // Priority order — USB wins when a MAC is on more than one (a light cabled for

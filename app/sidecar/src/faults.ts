@@ -10,6 +10,8 @@
  * fresh snapshot whenever {@link FaultBook.raise} or {@link FaultBook.clear} reports a change.
  */
 
+import { isDeepStrictEqual } from "node:util";
+
 import type { Fault } from "./ipc.ts";
 
 export interface FaultReport extends Omit<Fault, "mac"> {
@@ -33,13 +35,12 @@ export class FaultBook {
 
   /** Record (or replace) a fault and log it. Returns true when the visible fault changed. */
   raise(report: FaultReport): boolean {
-    const fault: Fault = { key: report.key, level: report.level, message: report.message, mac: report.mac ?? null };
-    const cause = report.cause === undefined ? "" : ` (${describeError(report.cause)})`;
+    const { cause: reason, mac = null, ...rest } = report;
+    const fault: Fault = { ...rest, mac };
+    const cause = reason === undefined ? "" : ` (${describeError(reason)})`;
     this.#log(`fault ${fault.key} [${fault.level}]: ${fault.message}${cause}`);
     const previous = this.#faults.get(fault.key);
-    if (previous && previous.level === fault.level && previous.message === fault.message && previous.mac === fault.mac) {
-      return false;
-    }
+    if (previous && isDeepStrictEqual(previous, fault)) return false;
     // Re-insert so a changed fault moves to the end: the list stays oldest-first by last change.
     this.#faults.delete(fault.key);
     this.#faults.set(fault.key, fault);
@@ -51,6 +52,10 @@ export class FaultBook {
     const had = this.#faults.delete(key);
     if (had) this.#log(`fault ${key} cleared`);
     return had;
+  }
+
+  get(key: string): Fault | undefined {
+    return this.#faults.get(key);
   }
 
   list(): Fault[] {

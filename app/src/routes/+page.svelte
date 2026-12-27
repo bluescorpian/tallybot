@@ -10,7 +10,7 @@
 	// iteration works. The flasher's rules live in `FlashSession`; this page keeps the layout,
 	// the notices and the dialogs' wiring.
 	import { onMount, untrack } from "svelte";
-	import type { LogLevelName } from "$ipc";
+	import type { Fault, LogLevelName } from "$ipc";
 	import Board from "$lib/components/board/Board.svelte";
 	import { FLASHER_URL } from "$lib/links";
 	import { shortMac, sidecarLost, toBoardProps } from "$lib/boardState";
@@ -159,6 +159,10 @@
 	const openWebFlasher = () => backend.openExternal(FLASHER_URL);
 	// The engine's faults (sidecar/src/faults.ts). Not while it's down: they're the dead process's.
 	const faults = $derived(engineDown ? [] : appState.faults);
+	function faultAction({ key, foundIp }: Fault): Banner["action"] {
+		if (foundIp !== undefined) return { label: `Switch to ${foundIp}`, run: () => backend.setSource(foundIp) };
+		return key === "atem" ? { label: "Settings", run: () => (settingsOpen = true) } : undefined;
+	}
 	let dismissed = $state<Record<string, string>>({});
 	const banners = $derived.by<Banner[]>(() => {
 		const list: Banner[] = [];
@@ -174,14 +178,14 @@
 			});
 		}
 		// Like the USB port errors: dismissible, and back only if the message changes. The ATEM's
-		// own reason, when it gave one, replaces the timed guess below.
+		// own reason, or the address the engine found an ATEM at instead, replaces the timed guess below.
 		for (const f of faults) {
 			list.push({
 				key: `fault:${f.key}`,
 				level: f.level,
 				message: f.message,
 				dismissible: true,
-				action: f.key === "atem" ? { label: "Settings", run: () => (settingsOpen = true) } : undefined,
+				action: faultAction(f),
 			});
 		}
 		if (unreachableIp !== null && !faults.some((f) => f.key === "atem")) {

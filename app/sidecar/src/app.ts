@@ -22,6 +22,8 @@ import {
   INACTIVE_GATE,
   computeEngine,
 } from "./engine.ts";
+import { AtemFinder } from "./atem-finder.ts";
+import { BridgeWatch } from "./bridge-watch.ts";
 import type { DeviceTransportEvents } from "./device-events.ts";
 import { FaultBook, type FaultReport, describeError } from "./faults.ts";
 import type { DeviceConfig, DeviceReport } from "./store.ts";
@@ -234,6 +236,12 @@ const KEYFRAMES_PER_LINK_TIMEOUT = 20;
 const REFRESH_PERIOD_MS = HOST_SILENCE_TIMEOUT_MS / KEYFRAMES_PER_LINK_TIMEOUT;
 
 /**
+ * Tick of the background watch over what can fail without an event: the bridge leaving bridge mode
+ * (`bridge-watch.ts`) and the ATEM moving to another address (`atem-finder.ts`).
+ */
+const WATCH_TICK_MS = 1000;
+
+/**
  * The brightness to drive a breathing device this tick: its configured brightness modulated by
  * a raised cosine over {@link BREATHE_PERIOD_MS}, from {@link BREATHE_FLOOR} up to full and back.
  * Starts at the trough so a device that has just appeared fades up rather than popping on.
@@ -272,7 +280,9 @@ export interface SidecarAppDeps {
   refreshClock?: AnimationClock;
   /** Override the refresh period in ms (default {@link REFRESH_PERIOD_MS}). */
   refreshMs?: number;
-  /** The subnet sweep behind the settings "Scan" (injected so tests don't open sockets). */
+  /** Override the background watch's timer (tests inject a steppable clock); ticks every {@link WATCH_TICK_MS}. */
+  watchClock?: AnimationClock;
+  /** The subnet sweep behind the settings "Scan" and the {@link AtemFinder} (injected so tests don't open sockets). */
   scanNetwork: (log: (message: string) => void) => Promise<SourceScanHit[]>;
   /**
    * Mark every snapshot as dev mode (running against the fake ATEM). The UI reads this
@@ -309,15 +319,23 @@ export class SidecarApp {
   readonly #animTickMs: number;
   readonly #refreshClock: AnimationClock;
   readonly #refreshMs: number;
+  readonly #watchClock: AnimationClock;
   readonly #scanNetwork: (log: (message: string) => void) => Promise<SourceScanHit[]>;
   readonly #dev: boolean;
   /** What the operator must see that only the sidecar knows (`faults.ts`); rides every snapshot. */
   readonly #faults: FaultBook;
 
-  /** True while a subnet sweep is in flight — a second "Scan" is ignored until it ends. */
+  /** Looks for the ATEM at another address while the saved one doesn't answer. */
+  readonly #atemFinder: AtemFinder;
+  /** When to poll the designated bridge and when to re-assert its bridge mode. */
+  readonly #bridgeWatch = new BridgeWatch();
+
+  /** The subnet sweep in flight, shared by whoever asks while it runs, so two never overlap. */
+  #sweep: Promise<SourceScanHit[]> | null = null;
+  /** True while the operator's "Scan" is in flight — a second one is ignored until it ends. */
   #scanning = false;
-  /** True while an ESP-NOW channel scan is in flight — likewise one at a time. */
-  #wifiScanning = false;
+  /** The device an ESP-NOW channel scan is in flight on, or null — likewise one at a time. */
+  #wifiScanningOn: string | null = null;
 
   /** Connected devices → their reported protocol version (present only while online). */
   readonly #online = new Map<string, number>();
@@ -350,6 +368,8 @@ export class SidecarApp {
   #stopAnim: (() => void) | null = null;
   /** Stops the always-on refresh clock, or null while the app isn't running. */
   #stopRefresh: (() => void) | null = null;
+  /** Stops the background watch, or null while the app isn't running. */
+  #stopWatch: (() => void) | null = null;
   /** Elapsed animation time (ms); the flash phase and breathe envelope are both derived from it. */
   #animMs = 0;
 
@@ -370,10 +390,16 @@ export class SidecarApp {
     this.#animTickMs = deps.animTickMs ?? ANIM_TICK_MS;
     this.#refreshClock = deps.refreshClock ?? realAnimationClock;
     this.#refreshMs = deps.refreshMs ?? REFRESH_PERIOD_MS;
+    this.#watchClock = deps.watchClock ?? realAnimationClock;
     this.#scanNetwork = deps.scanNetwork;
     this.#dev = deps.dev ?? false;
     this.#faults = new FaultBook(this.#log);
     this.#source = deps.atem.snapshot();
+    this.#atemFinder = new AtemFinder({
+      sweep: () => this.#sweepNetwork(),
+      onResult: (savedIp, hit) => this.#reportFoundAtem(savedIp, hit),
+      log: this.#log,
+    });
 
     this.#ipc.on("command", (command) => void this.#run(command));
 
@@ -390,6 +416,7 @@ export class SidecarApp {
       this.#provisioning.requestStatus(mac);
       // SET_BRIDGE is runtime-only on the device, so the host re-asserts it on every (re)connect of
       // the designated bridge — a replug or reboot re-enters bridge mode without operator action.
+      if (mac === this.#store.bridgeMac) this.#bridgeWatch.reset();
       this.#assertBridgeIfDesignated(mac, version);
       // Keep the version of every light the store knows, and learn any light heard over the radio
       // (it is an ESP-NOW light by definition), so the channel picker can name the ones too old to
@@ -424,8 +451,8 @@ export class SidecarApp {
       this.#log(`device ${mac} runs firmware ${version}`);
       this.#sync();
     });
-    // A light's connection failing (a frame it sent that can't be decoded, a socket or discovery
-    // error): one fault, replaced by the next, that the operator can dismiss. Nothing clears it on
+    // A light's connection failing (a frame it sent that can't be decoded, a socket error, a failed
+    // discovery reply): one fault, replaced by the next, that the operator can dismiss. Nothing clears it on
     // its own, because nothing reports the transport healthy again.
     this.#server.on("error", (err) =>
       this.#report({
@@ -442,6 +469,7 @@ export class SidecarApp {
       // device's own STATUS, not just our designation intent (the two can briefly disagree).
       if (bridge) this.#bridgeConfirmed.add(mac);
       else this.#bridgeConfirmed.delete(mac);
+      if (mac === this.#store.bridgeMac) this.#onBridgeReport(mac, bridge);
       // The device reports its NVS SSID, so adopt it as the source of truth — this keeps the
       // stored name accurate even for a device this host never provisioned. `""` means no creds
       // (clear any stale entry); only write on a change, since STATUS now streams. setSsid mutates
@@ -467,7 +495,9 @@ export class SidecarApp {
     });
 
     this.#atem.on("change", (snapshot) => {
+      this.#logAtemTransition(this.#source, snapshot);
       this.#source = snapshot;
+      this.#atemFinder.setUnanswered(snapshot.connection === "connecting" ? snapshot.ip : null);
       // A source that answers, or one the operator stopped wanting, has no connect fault left.
       if (snapshot.connection !== "connecting") this.#faults.clear("atem");
       this.#sync();
@@ -477,7 +507,8 @@ export class SidecarApp {
     // library recovers on its own and tally is still flowing, so a mid-session error is logged only.
     this.#atem.on("error", (err) => {
       const { connection, ip } = this.#source;
-      if (connection === "connected" || ip === null) {
+      // An ATEM found elsewhere explains the silence better than the error does.
+      if (connection === "connected" || ip === null || this.#faults.get("atem")?.foundIp !== undefined) {
         this.#log(`ATEM error: ${err.message}`);
         return;
       }
@@ -500,6 +531,7 @@ export class SidecarApp {
     this.#sync();
     // Begin the periodic keyframe re-send (runs for the app's whole life — see REFRESH_PERIOD_MS).
     this.#stopRefresh = this.#refreshClock.start(this.#refreshMs, () => this.#refresh());
+    this.#stopWatch = this.#watchClock.start(WATCH_TICK_MS, () => this.#watch());
   }
 
   /** Shut down cleanly: stop the animation clock, the server, the ATEM, flush pending writes. */
@@ -507,6 +539,8 @@ export class SidecarApp {
     this.#setAnimating(false);
     this.#stopRefresh?.();
     this.#stopRefresh = null;
+    this.#stopWatch?.();
+    this.#stopWatch = null;
     this.#ipc.close();
     await this.#atem.disconnect();
     await this.#server.stop();
@@ -574,7 +608,9 @@ export class SidecarApp {
           break;
         }
         await this.#save(this.#store.setSourceIp(command.ip));
-        this.#faults.clear("atem"); // a new attempt; its own errors will say if it fails too
+        // A new attempt, even at the same address; its own errors will say if it fails too.
+        this.#faults.clear("atem");
+        this.#atemFinder.setUnanswered(null);
         this.#atem.connect(command.ip); // change event publishes the new connecting state
         break;
       case "provisionWifi": {
@@ -661,10 +697,35 @@ export class SidecarApp {
       this.#bridgeConfirmed.delete(previous);
       this.#sendBridge(previous, false, this.#online.get(previous));
     }
+    this.#bridgeWatch.reset();
     // Bring the new one up, and route relayed colours through it from now on.
     if (mac !== null) this.#sendBridge(mac, true, this.#online.get(mac));
     this.#espnow.setBridgeMac(mac);
     this.#sync();
+  }
+
+  // ── The background watch ─────────────────────────────────────────────────────────
+
+  #watch(): void {
+    this.#atemFinder.tick(WATCH_TICK_MS);
+    if (!this.#bridgeWatch.tick(WATCH_TICK_MS)) return;
+    const mac = this.#store.bridgeMac;
+    if (mac === null || mac === this.#wifiScanningOn) return;
+    const version = this.#online.get(mac);
+    if (version !== undefined && supportsEspNow(version)) this.#provisioning.requestStatus(mac);
+  }
+
+  /**
+   * The designated bridge said whether it is bridging: put it back when it isn't. A bridge that is
+   * moving channel or scanning still reports that it is; one asked mid-scan would only hold the
+   * SET_BRIDGE until the scan ends, so that waits for the next poll.
+   */
+  #onBridgeReport(mac: string, bridging: boolean): void {
+    if (!this.#bridgeWatch.reported(bridging) || mac === this.#wifiScanningOn) return;
+    const version = this.#online.get(mac);
+    if (version === undefined || !supportsEspNow(version)) return;
+    this.#log(`bridge ${mac} reports it isn't bridging; re-asserting bridge mode`);
+    this.#sendBridge(mac, true, version);
   }
 
   /** Re-assert SET_BRIDGE 1 if `mac` is the designated bridge — used on every (re)connect. */
@@ -689,6 +750,7 @@ export class SidecarApp {
           : BRIDGE_TX_POWER.FULL
         : undefined;
     this.#provisioning.setBridge(mac, enabled, this.#store.espnowChannel, txPower);
+    if (enabled) this.#bridgeWatch.asserted();
   }
 
   /**
@@ -794,19 +856,52 @@ export class SidecarApp {
   /**
    * Run the subnet sweep behind the settings "Scan". Fire-and-forget: emits a
    * `scanning` event up front and a `done` event with the results (or an `error`)
-   * when it finishes. Overlapping scans are dropped so a double-click can't run two.
+   * when it finishes. Overlapping scans are dropped so a double-click can't run two; one asked for
+   * during a background sweep reports that sweep's results.
    */
   async #scan(): Promise<void> {
     if (this.#scanning) return;
     this.#scanning = true;
     this.#ipc.send({ type: "sourceScan", status: "scanning", found: [], error: null });
     try {
-      const found = await this.#scanNetwork(this.#log);
+      const found = await this.#sweepNetwork();
       this.#ipc.send({ type: "sourceScan", status: "done", found, error: null });
     } catch (err) {
       this.#ipc.send({ type: "sourceScan", status: "done", found: [], error: (err as Error).message });
     } finally {
       this.#scanning = false;
+    }
+  }
+
+  /** Sweep the subnet(s), or join the sweep already in flight. */
+  #sweepNetwork(): Promise<SourceScanHit[]> {
+    this.#sweep ??= this.#scanNetwork(this.#log).finally(() => (this.#sweep = null));
+    return this.#sweep;
+  }
+
+  // ── The ATEM connection ────────────────────────────────────────────────────────
+
+  /** Log a connection change; every other snapshot change (tally, labels) passes silently. */
+  #logAtemTransition(from: SourceSnapshot, to: SourceSnapshot): void {
+    if (from.connection === to.connection && from.ip === to.ip) return;
+    if (to.connection === "connected") this.#log(`ATEM connected: ${to.ip}`);
+    else if (to.connection === "disconnected") this.#log(`ATEM disconnected: ${to.ip}`);
+    else if (from.connection === "connected" && from.ip === to.ip) this.#log(`ATEM connection lost: ${to.ip}; reconnecting`);
+    else this.#log(`ATEM connecting to ${to.ip}`);
+  }
+
+  /** Offer the ATEM a background sweep found, or withdraw an earlier offer that no longer answers. */
+  #reportFoundAtem(savedIp: string, hit: SourceScanHit | null): void {
+    if (hit) {
+      this.#report({
+        key: "atem",
+        level: "warn",
+        message: `The ATEM isn't answering at ${savedIp}, but an ${hit.product ?? "ATEM"} was found at ${hit.ip}. Its address may have changed.`,
+        foundIp: hit.ip,
+      });
+    } else if (this.#faults.get("atem")?.foundIp !== undefined) {
+      this.#faults.clear("atem");
+      this.#sync();
     }
   }
 
@@ -841,7 +936,7 @@ export class SidecarApp {
    * Overlapping scans are dropped, so a device is never sent a second SCAN_WIFI mid-scan.
    */
   async #scanWifi(): Promise<void> {
-    if (this.#wifiScanning) return;
+    if (this.#wifiScanningOn !== null) return;
     const empty = { accessPoints: [], congestion: [], suggestedChannel: null };
     const scanner = this.#wifiScanner();
     if (scanner === null) {
@@ -859,7 +954,7 @@ export class SidecarApp {
       });
       return;
     }
-    this.#wifiScanning = true;
+    this.#wifiScanningOn = scanner.mac;
     this.#log(`WiFi scan on ${scanner.mac}${scanner.bridge ? " (the bridge)" : ""}`);
     this.#ipc.send({ type: "wifiScan", status: "scanning", scanner, ...empty, error: null });
     try {
@@ -878,7 +973,7 @@ export class SidecarApp {
         error: `Tally ${macTail(scanner.mac, 2)} didn't finish the scan: ${describeError(err)}. Try again.`,
       });
     } finally {
-      this.#wifiScanning = false;
+      this.#wifiScanningOn = null;
     }
   }
 
